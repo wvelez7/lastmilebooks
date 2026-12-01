@@ -8,7 +8,7 @@
 //   4. sends new prices to eBay, but only while switched on.
 // Prices can also be changed by hand from the page (applyPrices).
 import { desc, eq } from "drizzle-orm";
-import { ebayListings, ebayRepricer, ebayRepricerChanges } from "@shared/schema";
+import { ebayListings, ebayRepricer, ebayRepricerChanges, repricerListings } from "@shared/schema";
 import type { EbayListingRow, EbayRepricerRow } from "@shared/schema";
 import { toIsbn13 } from "@shared/profit";
 import { CONDITION_LABELS, CONDITION_ORDER, normalizeCondition } from "@shared/repricer";
@@ -139,9 +139,27 @@ async function ebayRivals(isbn: string, ours: Set<string>): Promise<Rival[]> {
     .map((o) => ({ source: "eBay", price: o.price, shipping: o.shipping!, condition: ebayCondition(o.condition), url: o.url }));
 }
 
-function amazonRivals(item: ItemOffers | undefined, s: EbayRepricerSettings): Rival[] {
+// Our own Amazon listings by ASIN, from the Amazon repricer's copy of them.
+export type OwnAmazon = Map<string, { condition: RepricerCondition | null; price: number }[]>;
+
+function ownAmazonListings(): OwnAmazon {
+  const out: OwnAmazon = new Map();
+  for (const r of db.select().from(repricerListings).where(eq(repricerListings.active, true)).all()) {
+    const list = out.get(r.asin) ?? [];
+    list.push({ condition: normalizeCondition(r.condition), price: r.price });
+    out.set(r.asin, list);
+  }
+  return out;
+}
+
+// Exported for testing. Leaves out our own offers: flagged by Amazon, or, when
+// Amazon doesn't say, one of our Amazon listings at that price and condition.
+export function amazonRivals(item: ItemOffers | undefined, s: EbayRepricerSettings, own: OwnAmazon = new Map()): Rival[] {
+  const ours = own.get(item?.asin ?? "") ?? [];
+  const isOurs = (o: ItemOffers["offers"][number]) =>
+    o.mine || ours.some((m) => Math.abs(m.price - o.price) < 0.01 && m.condition === normalizeCondition(o.condition));
   return (item?.offers ?? [])
-    .filter((o) => !o.mine && (s.competeWithFba || !o.fba))
+    .filter((o) => !isOurs(o) && (s.competeWithFba || !o.fba))
     .map((o) => ({ source: "Amazon", price: o.price, shipping: o.shipping, condition: normalizeCondition(o.condition), fba: o.fba }));
 }
 
@@ -203,6 +221,7 @@ async function run(limit?: number): Promise<void> {
 
     // Amazon first: 20 books a call, used and new asked for separately.
     const amazonOffers = new Map<string, ItemOffers>();
+    const ownAmazon = ownAmazonListings();
     if (settings.compareAmazon && amazon.amazonConfigured()) {
       for (const isNew of [false, true]) {
         const asins = Array.from(
@@ -237,7 +256,7 @@ async function run(limit?: number): Promise<void> {
       try {
         const asin = isbn10(isbn);
         const isNew = ebayCondition(l.condition) === "new";
-        rivals = [...(await ebayRivals(isbn, ours)), ...amazonRivals(asin ? amazonOffers.get(`${isNew}:${asin}`) : undefined, settings)];
+        rivals = [...(await ebayRivals(isbn, ours)), ...amazonRivals(asin ? amazonOffers.get(`${isNew}:${asin}`) : undefined, settings, ownAmazon)];
       } catch (e) {
         saveRepricerRow(l.itemId, { status: `Price check failed: ${(e as Error).message}`, targetPrice: null, held: false, checkedAt: now });
         continue;

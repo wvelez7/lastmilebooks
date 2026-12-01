@@ -400,7 +400,8 @@ export function toItemOffers(asin: string, payload: OffersPayload & { Offers?: B
             price: o.ListingPrice.Amount,
             shipping: o.Shipping?.Amount ?? 0,
             fba: Boolean(o.IsFulfilledByAmazon),
-            mine: Boolean(o.MyOffer),
+            // MyOffer doesn't always come back in batch answers, so the seller ID counts too.
+            mine: Boolean(o.MyOffer) || Boolean(o.SellerId && o.SellerId === process.env.AMAZON_SELLER_ID),
             buyBoxWinner: Boolean(o.IsBuyBoxWinner),
             feedbackPercent: o.SellerFeedbackRating?.SellerPositiveFeedbackRating ?? null,
           }]
