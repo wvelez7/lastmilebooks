@@ -4,6 +4,8 @@ import crypto from "node:crypto";
 import { upsertInventoryItemSchema, upsertSupplySchema } from "@shared/schema";
 import { scanSettingsSchema, toIsbn13 } from "@shared/profit";
 import { repricerSettingsSchema } from "@shared/repricer";
+import { goodwillInputSchema, goodwillSettingsSchema } from "@shared/goodwill";
+import * as goodwill from "./goodwill";
 import { z } from "zod";
 import {
   batchDefaultsSchema,
@@ -421,6 +423,64 @@ export function registerInventoryRoutes(app: Express) {
   // Main admin dashboard (/#/admin): a summary of every admin page.
   app.get("/api/dashboard", requireAdmin, async (_req, res) => {
     res.json(await dashboard.dashboardSummary());
+  });
+
+  // ShopGoodwill buying helper (admin page at /#/goodwill). Listings are
+  // pasted in; the app never contacts ShopGoodwill (its terms forbid bots).
+  // Profit is worked out on the page from these numbers.
+  const goodwillState = () => ({
+    listings: goodwill.listListings(),
+    settings: goodwill.getSettings(),
+    costs: goodwill.sellingCosts(),
+    markets: goodwill.marketsAvailable(),
+  });
+  const goodwillBody = goodwillInputSchema.extend({ id: z.string().trim().regex(/^\d{4,12}$/).nullable().optional() });
+
+  app.get("/api/goodwill", requireAdmin, (_req, res) => {
+    res.json(goodwillState());
+  });
+
+  app.put("/api/goodwill/settings", requireAdmin, (req, res) => {
+    const parsed = goodwillSettingsSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid settings" });
+    goodwill.saveSettings(parsed.data);
+    res.json(goodwillState());
+  });
+
+  app.post("/api/goodwill/listings", requireAdmin, (req, res) => {
+    const parsed = goodwillBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid listing" });
+    const { id, ...input } = parsed.data;
+    const isbns = input.isbns.map(toIsbn13);
+    if (isbns.some((i) => i === null)) return res.status(400).json({ error: "One of the ISBNs isn't valid" });
+    goodwill.addListing(id ?? null, { ...input, isbns: Array.from(new Set(isbns as string[])) });
+    res.json(goodwillState());
+  });
+
+  app.put("/api/goodwill/listings/:id", requireAdmin, (req, res) => {
+    const parsed = goodwillInputSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid listing" });
+    const isbns = parsed.data.isbns.map(toIsbn13);
+    if (isbns.some((i) => i === null)) return res.status(400).json({ error: "One of the ISBNs isn't valid" });
+    if (!goodwill.editListing(String(req.params.id), { ...parsed.data, isbns: Array.from(new Set(isbns as string[])) })) {
+      return res.status(404).json({ error: "Listing not found" });
+    }
+    res.json(goodwillState());
+  });
+
+  app.post("/api/goodwill/listings/:id/recheck", requireAdmin, (req, res) => {
+    if (!goodwill.recheck(String(req.params.id))) return res.status(404).json({ error: "Listing not found" });
+    res.json(goodwillState());
+  });
+
+  app.delete("/api/goodwill/listings/:id", requireAdmin, (req, res) => {
+    goodwill.deleteListing(String(req.params.id));
+    res.json(goodwillState());
+  });
+
+  app.post("/api/goodwill/clear-ended", requireAdmin, (_req, res) => {
+    goodwill.clearEnded();
+    res.json(goodwillState());
   });
 
   // eBay repricer (admin page at /#/ebay-repricer).

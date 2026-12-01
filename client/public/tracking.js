@@ -9,7 +9,7 @@
   window.lmbTrackLead = function () {};
 
   // Admin pages (/#/admin, /#/inventory, /#/scan, ...) are never tracked.
-  if (/^#\/(admin|inventory|scan|supplies|returns|repricer|profit)/.test(location.hash)) return;
+  if (/^#\/(admin|inventory|scan|supplies|returns|repricer|ebay-repricer|profit|goodwill)/.test(location.hash)) return;
 
   if (GOOGLE_ADS_ID) {
     var gt = document.createElement("script");

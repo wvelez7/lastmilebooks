@@ -127,6 +127,27 @@ async function findByIsbn13(isbn13: string): Promise<CatalogItem | null> {
   return page.items?.[0] ?? null;
 }
 
+// For a book known only by its title (in a ShopGoodwill lot): the first
+// catalog match that has an ISBN. The edition may not be the one in the lot.
+export async function findIsbnByTitle(title: string): Promise<string | null> {
+  const qs = new URLSearchParams({
+    keywords: title.slice(0, 200),
+    marketplaceIds: marketplaceId(),
+    includedData: "identifiers",
+    pageSize: "5",
+  });
+  const page = await spGet<{
+    items?: { identifiers?: { identifiers?: { identifierType: string; identifier: string }[] }[] }[];
+  }>(`/catalog/2022-04-01/items?${qs}`, "catalog search");
+  for (const item of page.items ?? []) {
+    for (const group of item.identifiers ?? []) {
+      const ean = group.identifiers?.find((i) => /^(EAN|ISBN)$/.test(i.identifierType) && /^97[89]\d{10}$/.test(i.identifier));
+      if (ean) return ean.identifier;
+    }
+  }
+  return null;
+}
+
 interface Money {
   Amount: number;
 }

@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { BadgeDollarSign, Boxes, LayoutDashboard, Package, RefreshCcw, ScanBarcode, Tag, Tags } from "lucide-react";
+import { BadgeDollarSign, Boxes, LayoutDashboard, Package, RefreshCcw, ScanBarcode, ShoppingBag, Tag, Tags } from "lucide-react";
 
 // Menu linking the admin pages to each other, shown at the top of each one.
 // The admin key is shared, so moving between them doesn't ask for it again.
@@ -10,6 +10,7 @@ const PAGES = [
   { href: "/profit", label: "Profit", icon: BadgeDollarSign },
   { href: "/repricer", label: "Amazon repricer", icon: Tags },
   { href: "/ebay-repricer", label: "eBay repricer", icon: Tag },
+  { href: "/goodwill", label: "ShopGoodwill", icon: ShoppingBag },
   { href: "/returns", label: "Returns", icon: RefreshCcw },
   { href: "/supplies", label: "Supplies", icon: Package },
 ];
