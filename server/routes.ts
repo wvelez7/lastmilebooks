@@ -13,6 +13,7 @@ import { registerInventoryRoutes } from "./inventory/routes";
 import { startInventorySync } from "./inventory/sync";
 import { startListingRefresh } from "./inventory/listings";
 import { startRepricer } from "./inventory/repricer";
+import { startEbayRepricer } from "./inventory/ebayRepricer";
 import { startProfitAutoRefresh } from "./inventory/profit";
 import { recoverInterruptedBatches } from "./inventory/batches";
 
@@ -69,6 +70,7 @@ export async function registerRoutes(
   startInventorySync();
   startListingRefresh();
   startRepricer();
+  startEbayRepricer();
   startProfitAutoRefresh();
   recoverInterruptedBatches();
 

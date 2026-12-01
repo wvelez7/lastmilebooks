@@ -1,0 +1,384 @@
+// eBay repricer. Each check:
+//   1. takes the active eBay listings (kept fresh by the listing refresh),
+//   2. finds the cheapest other eBay copy of each ISBN (Browse API) and the
+//      cheapest Amazon offer in that condition (20 books a call),
+//   3. matches the cheapest copy in the same or better condition, compared
+//      with shipping included, never below the book's min; big drops are
+//      held for approval,
+//   4. sends new prices to eBay, but only while switched on.
+// Prices can also be changed by hand from the page (applyPrices).
+import { desc, eq } from "drizzle-orm";
+import { ebayListings, ebayRepricer, ebayRepricerChanges } from "@shared/schema";
+import type { EbayListingRow, EbayRepricerRow } from "@shared/schema";
+import { toIsbn13 } from "@shared/profit";
+import { CONDITION_LABELS, CONDITION_ORDER, normalizeCondition } from "@shared/repricer";
+import type { RepricerCondition } from "@shared/repricer";
+import { DEFAULT_EBAY_REPRICER_SETTINGS, ebayRepricerSettingsSchema } from "@shared/ebayRepricer";
+import type {
+  EbayRepricerChange,
+  EbayRepricerJob,
+  EbayRepricerListing,
+  EbayRepricerSettings,
+} from "@shared/ebayRepricer";
+import { db } from "../storage";
+import * as ebay from "./ebay";
+import * as amazon from "./amazon";
+import type { ItemOffers } from "./amazon";
+import { inventoryStore } from "./store";
+
+const SETTINGS_KEY = "ebay_repricer_settings";
+const LAST_RUN_KEY = "ebay_repricer_last_run";
+
+export function getSettings(): EbayRepricerSettings {
+  try {
+    const saved = JSON.parse(inventoryStore.getState(SETTINGS_KEY) ?? "{}");
+    return ebayRepricerSettingsSchema.parse({ ...DEFAULT_EBAY_REPRICER_SETTINGS, ...saved });
+  } catch {
+    return DEFAULT_EBAY_REPRICER_SETTINGS;
+  }
+}
+
+export function saveSettings(s: EbayRepricerSettings): void {
+  const was = getSettings().enabled;
+  inventoryStore.setState(SETTINGS_KEY, JSON.stringify(s));
+  if (s.enabled !== was) {
+    inventoryStore.log("info", s.enabled ? "eBay repricer switched on" : "eBay repricer switched off");
+  }
+}
+
+// ---- Deciding a price ----------------------------------------------------
+
+const round = (n: number) => Math.round(n * 100) / 100;
+const rank = (c: RepricerCondition) => CONDITION_ORDER.indexOf(c);
+
+// eBay says "Brand New"; otherwise books use the same names as Amazon.
+export function ebayCondition(raw: string | null | undefined): RepricerCondition | null {
+  if (/brand\s*new/i.test(raw ?? "")) return "new";
+  return normalizeCondition(raw);
+}
+
+export interface Rival {
+  source: "eBay" | "Amazon";
+  price: number;
+  shipping: number;
+  condition: RepricerCondition | null;
+  fba?: boolean;
+  url?: string | null;
+}
+
+export interface Decision {
+  ebay: Rival | null;
+  amazon: Rival | null;
+  competitorPrice: number | null;
+  target: number | null;
+  held: boolean;
+  status: string;
+}
+
+const landed = (r: Rival) => round(r.price + r.shipping);
+export function rivalLabel(r: Rival): string {
+  const cond = r.condition ? CONDITION_LABELS[r.condition] : "Used";
+  return r.source === "Amazon" ? `${r.fba ? "FBA" : "Seller"} ${cond}` : cond;
+}
+
+// Exported for testing.
+export function decidePrice(
+  l: Pick<EbayListingRow, "price" | "shipping" | "condition">,
+  minPrice: number | null,
+  rivals: Rival[],
+  s: EbayRepricerSettings,
+): Decision {
+  const mine = ebayCondition(l.condition);
+  // Unknown condition on our side: compare with every copy.
+  const fair = rivals
+    .filter((r) => mine === null || (r.condition !== null && rank(r.condition) <= rank(mine)))
+    .sort((a, b) => landed(a) - landed(b));
+  const best = (src: Rival["source"]) => fair.find((r) => r.source === src) ?? null;
+  const base = { ebay: best("eBay"), amazon: best("Amazon"), competitorPrice: null, target: null, held: false };
+  const lowest = fair[0];
+  if (!lowest) return { ...base, status: "No competition: kept" };
+
+  const myShipping = l.shipping ?? s.shippingEstimate;
+  const min = minPrice ?? s.defaultMin;
+  const wanted = round(landed(lowest) - myShipping - s.undercut);
+  const out = { ...base, competitorPrice: landed(lowest) };
+  const from = `${lowest.source} ${rivalLabel(lowest)}`;
+
+  if (wanted >= l.price - 0.005) {
+    if (s.allowRaise && wanted - l.price >= 0.01) return { ...out, target: wanted, status: `Raising to ${from}` };
+    return { ...out, status: "Already the lowest" };
+  }
+  let target = wanted;
+  let status = `Matching ${from}`;
+  if (wanted < min) {
+    if (l.price <= min) return { ...out, status: `At min: ${from} is lower` };
+    target = min;
+    status = `Down to min: ${from} is lower`;
+  }
+  target = Math.max(0.99, round(target));
+  const held = target < l.price * (1 - s.holdPercent / 100);
+  if (held) status = `Held: ${Math.round((1 - target / l.price) * 100)}% drop needs your OK (${from})`;
+  return { ...out, target, held, status };
+}
+
+// ---- Competitors ---------------------------------------------------------
+
+// Amazon's ASIN for a printed book is its ISBN-10.
+export function isbn10(isbn13: string): string | null {
+  if (!/^978\d{10}$/.test(isbn13)) return null;
+  const body = isbn13.slice(3, 12);
+  const sum = body.split("").reduce((n, d, i) => n + Number(d) * (10 - i), 0);
+  const check = (11 - (sum % 11)) % 11;
+  return body + (check === 10 ? "X" : String(check));
+}
+
+async function ebayRivals(isbn: string, ours: Set<string>): Promise<Rival[]> {
+  const market = await ebay.searchMarket(isbn, 20);
+  return market
+    .filter((o) => !(o.itemId && ours.has(o.itemId)) && o.shipping !== null && o.price > 0)
+    .map((o) => ({ source: "eBay", price: o.price, shipping: o.shipping!, condition: ebayCondition(o.condition), url: o.url }));
+}
+
+function amazonRivals(item: ItemOffers | undefined, s: EbayRepricerSettings): Rival[] {
+  return (item?.offers ?? [])
+    .filter((o) => !o.mine && (s.competeWithFba || !o.fba))
+    .map((o) => ({ source: "Amazon", price: o.price, shipping: o.shipping, condition: normalizeCondition(o.condition), fba: o.fba }));
+}
+
+// ---- A run -----------------------------------------------------------------
+
+const job: EbayRepricerJob = {
+  running: false,
+  step: null,
+  startedAt: null,
+  finishedAt: null,
+  error: null,
+  checked: 0,
+  changed: 0,
+  held: 0,
+  failed: 0,
+};
+
+export function repricerJob(): EbayRepricerJob {
+  return { ...job };
+}
+
+// limit: only the most expensive listings, for a quick check.
+export function startRun(limit?: number): EbayRepricerJob {
+  if (!ebay.ebayConnected()) throw new Error("Connect eBay on the Inventory page first");
+  if (!job.running) void run(limit);
+  return repricerJob();
+}
+
+function readRepricerRow(itemId: string): EbayRepricerRow | undefined {
+  return db.select().from(ebayRepricer).where(eq(ebayRepricer.itemId, itemId)).get();
+}
+
+function saveRepricerRow(itemId: string, patch: Partial<EbayRepricerRow>): void {
+  db.insert(ebayRepricer)
+    .values({ itemId, ...patch })
+    .onConflictDoUpdate({ target: ebayRepricer.itemId, set: patch })
+    .run();
+}
+
+async function run(limit?: number): Promise<void> {
+  const settings = getSettings();
+  Object.assign(job, {
+    running: true,
+    step: "Reading your eBay listings",
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    error: null,
+    checked: 0,
+    changed: 0,
+    held: 0,
+    failed: 0,
+  });
+  if (!limit) inventoryStore.setState(LAST_RUN_KEY, job.startedAt!);
+  try {
+    const all = db.select().from(ebayListings).orderBy(desc(ebayListings.price)).all();
+    const ours = new Set(all.map((l) => l.itemId));
+    const rows = all.filter((l) => l.quantity > 0).slice(0, limit ?? Infinity);
+    const isbnOf = (l: EbayListingRow) => l.isbn ?? toIsbn13(l.sku ?? "");
+
+    // Amazon first: 20 books a call, used and new asked for separately.
+    const amazonOffers = new Map<string, ItemOffers>();
+    if (settings.compareAmazon && amazon.amazonConfigured()) {
+      for (const isNew of [false, true]) {
+        const asins = Array.from(
+          new Set(
+            rows
+              .filter((l) => (ebayCondition(l.condition) === "new") === isNew)
+              .map((l) => isbn10(isbnOf(l) ?? ""))
+              .filter((a): a is string => a !== null),
+          ),
+        );
+        if (!asins.length) continue;
+        for (const o of await amazon.getOffersInBatches(asins, isNew, (done) => {
+          job.step = `Checking Amazon: ${done} of ${asins.length} ${isNew ? "new" : "used"} books`;
+        })) {
+          amazonOffers.set(`${isNew}:${o.asin}`, o);
+        }
+      }
+    }
+
+    const now = new Date().toISOString();
+    for (let i = 0; i < rows.length; i++) {
+      const l = rows[i];
+      job.step = `Checking eBay: ${i + 1} of ${rows.length} books`;
+      job.checked++;
+      const isbn = isbnOf(l);
+      const saved = readRepricerRow(l.itemId);
+      if (!isbn) {
+        saveRepricerRow(l.itemId, { status: "No ISBN on the listing", targetPrice: null, held: false, checkedAt: now });
+        continue;
+      }
+      let rivals: Rival[];
+      try {
+        const asin = isbn10(isbn);
+        const isNew = ebayCondition(l.condition) === "new";
+        rivals = [...(await ebayRivals(isbn, ours)), ...amazonRivals(asin ? amazonOffers.get(`${isNew}:${asin}`) : undefined, settings)];
+      } catch (e) {
+        saveRepricerRow(l.itemId, { status: `Price check failed: ${(e as Error).message}`, targetPrice: null, held: false, checkedAt: now });
+        continue;
+      }
+      const d = decidePrice(l, saved?.minPrice ?? null, rivals, settings);
+      const patch: Partial<EbayRepricerRow> = {
+        ebayPrice: d.ebay ? landed(d.ebay) : null,
+        ebayLabel: d.ebay ? rivalLabel(d.ebay) : null,
+        ebayUrl: d.ebay?.url ?? null,
+        amazonPrice: d.amazon ? landed(d.amazon) : null,
+        amazonLabel: d.amazon ? rivalLabel(d.amazon) : null,
+        competitorPrice: d.competitorPrice,
+        targetPrice: d.target,
+        held: d.held,
+        status: d.status,
+        checkedAt: now,
+      };
+      if (d.held) job.held++;
+      else if (d.target !== null) {
+        job.changed++;
+        if (settings.enabled) {
+          const [result] = await applyPrices([{ itemId: l.itemId, price: d.target }], d.status);
+          if (!result.ok) job.failed++;
+          else Object.assign(patch, { targetPrice: null, status: `Changed: ${d.status}`, changedAt: now });
+        }
+      }
+      saveRepricerRow(l.itemId, patch);
+    }
+    if (settings.enabled && job.changed > 0) {
+      inventoryStore.log(
+        job.failed ? "warn" : "info",
+        `eBay repricer changed ${job.changed - job.failed} prices${job.failed ? `; ${job.failed} failed` : ""}${job.held ? `; ${job.held} held for approval` : ""}`,
+      );
+    }
+  } catch (e) {
+    job.error = (e as Error).message;
+    inventoryStore.log("error", `eBay repricer failed: ${job.error}`);
+  } finally {
+    job.running = false;
+    job.step = null;
+    job.finishedAt = new Date().toISOString();
+  }
+}
+
+// Every 10 minutes, run if switched on and the last full run is old enough.
+export function startEbayRepricer(): void {
+  setInterval(() => {
+    const s = getSettings();
+    if (!s.enabled || job.running || !ebay.ebayConnected()) return;
+    const last = inventoryStore.getState(LAST_RUN_KEY);
+    if (last && Date.now() - new Date(last).getTime() < s.intervalHours * 3_600_000) return;
+    void run();
+  }, 10 * 60_000);
+}
+
+// ---- Changing prices -------------------------------------------------------
+
+// Sends prices to eBay, logs each one and updates the local copy.
+export async function applyPrices(
+  changes: { itemId: string; price: number }[],
+  reason = "Changed by hand",
+): Promise<{ itemId: string; price: number; ok: boolean; error?: string }[]> {
+  const results: { itemId: string; price: number; ok: boolean; error?: string }[] = [];
+  for (const { itemId, price: raw } of changes) {
+    const price = round(raw);
+    const listing = db.select().from(ebayListings).where(eq(ebayListings.itemId, itemId)).get();
+    let error: string | null = null;
+    try {
+      if (!listing) throw new Error("Not one of your active eBay listings");
+      await ebay.setListingPrice(itemId, price);
+      db.update(ebayListings).set({ price }).where(eq(ebayListings.itemId, itemId)).run();
+      if (reason === "Changed by hand") {
+        saveRepricerRow(itemId, { targetPrice: null, held: false, status: "Changed by hand", changedAt: new Date().toISOString() });
+      }
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    if (listing) {
+      db.insert(ebayRepricerChanges)
+        .values({
+          itemId,
+          title: listing.title,
+          oldPrice: listing.price,
+          newPrice: price,
+          competitorPrice: readRepricerRow(itemId)?.competitorPrice ?? null,
+          reason,
+          error,
+        })
+        .run();
+    }
+    results.push(error ? { itemId, price, ok: false, error } : { itemId, price, ok: true });
+  }
+  return results;
+}
+
+export function setMin(itemId: string, min: number | null): EbayRepricerListing | null {
+  if (!db.select().from(ebayListings).where(eq(ebayListings.itemId, itemId)).get()) return null;
+  saveRepricerRow(itemId, { minPrice: min });
+  return listListings().find((l) => l.itemId === itemId) ?? null;
+}
+
+// ---- What the page shows ---------------------------------------------------
+
+export function listListings(): EbayRepricerListing[] {
+  const found = new Map(db.select().from(ebayRepricer).all().map((r) => [r.itemId, r]));
+  return db
+    .select()
+    .from(ebayListings)
+    .orderBy(desc(ebayListings.price))
+    .all()
+    .filter((l) => l.quantity > 0)
+    .map((l) => {
+      const r = found.get(l.itemId);
+      return {
+        itemId: l.itemId,
+        sku: l.sku,
+        title: l.title,
+        isbn: l.isbn ?? toIsbn13(l.sku ?? ""),
+        condition: l.condition,
+        price: l.price,
+        shipping: l.shipping,
+        quantity: l.quantity,
+        url: l.url,
+        imageUrl: l.imageUrl,
+        minPrice: r?.minPrice ?? null,
+        ebayPrice: r?.ebayPrice ?? null,
+        ebayLabel: r?.ebayLabel ?? null,
+        ebayUrl: r?.ebayUrl ?? null,
+        amazonPrice: r?.amazonPrice ?? null,
+        amazonLabel: r?.amazonLabel ?? null,
+        competitorPrice: r?.competitorPrice ?? null,
+        // A target the price already reached (changed on eBay since) is done.
+        targetPrice: r?.targetPrice != null && Math.abs(r.targetPrice - l.price) >= 0.01 ? r.targetPrice : null,
+        held: r?.held ?? false,
+        status: r?.status ?? null,
+        checkedAt: r?.checkedAt ?? null,
+        changedAt: r?.changedAt ?? null,
+      };
+    });
+}
+
+export function listChanges(limit = 300): EbayRepricerChange[] {
+  return db.select().from(ebayRepricerChanges).orderBy(desc(ebayRepricerChanges.id)).limit(limit).all();
+}

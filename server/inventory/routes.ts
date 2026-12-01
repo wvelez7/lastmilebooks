@@ -23,7 +23,8 @@ import * as ebay from "./ebay";
 import * as amazon from "./amazon";
 import * as amazonReturns from "./amazonReturns";
 import * as repricer from "./repricer";
-import * as ebayPriceCheck from "./ebayPriceCheck";
+import * as ebayRepricer from "./ebayRepricer";
+import { ebayRepricerSettingsSchema, priceChangeSchema } from "@shared/ebayRepricer";
 import * as profit from "./profit";
 import { profitSettingsSchema } from "@shared/profitReport";
 import * as listings from "./listings";
@@ -422,26 +423,46 @@ export function registerInventoryRoutes(app: Express) {
     res.json(await dashboard.dashboardSummary());
   });
 
-  // eBay price check: compare the priciest listings with other eBay and used
-  // Amazon offers. Checking never changes a price; /prices does.
-  app.get("/api/ebay/price-check", requireAdmin, (_req, res) => {
-    res.json(ebayPriceCheck.priceCheckJob());
+  // eBay repricer (admin page at /#/ebay-repricer).
+  app.get("/api/ebay-repricer", requireAdmin, (_req, res) => {
+    res.json({
+      configured: ebay.ebayConnected(),
+      amazonConfigured: amazon.amazonConfigured(),
+      settings: ebayRepricer.getSettings(),
+      job: ebayRepricer.repricerJob(),
+      listings: ebayRepricer.listListings(),
+      changes: ebayRepricer.listChanges(),
+    });
   });
 
-  app.post("/api/ebay/price-check", requireAdmin, (req, res) => {
-    if (!ebay.ebayConnected()) return res.status(400).json({ error: "eBay is not connected" });
-    const limit = z.coerce.number().int().min(1).max(500).catch(50).parse(req.body?.limit);
-    res.status(202).json(ebayPriceCheck.startCheck(limit));
+  app.put("/api/ebay-repricer/settings", requireAdmin, (req, res) => {
+    const parsed = ebayRepricerSettingsSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid settings" });
+    ebayRepricer.saveSettings(parsed.data);
+    res.json(ebayRepricer.getSettings());
   });
 
-  app.post("/api/ebay/prices", requireAdmin, async (req, res) => {
-    const parsed = z
-      .array(z.object({ itemId: z.string().regex(/^\d+$/), price: z.number().min(0.99).max(10000) }))
-      .min(1)
-      .max(500)
-      .safeParse(req.body?.changes);
+  app.post("/api/ebay-repricer/run", requireAdmin, (req, res) => {
+    const limit = z.coerce.number().int().min(1).max(5000).optional().catch(undefined).parse(req.body?.limit);
+    try {
+      res.status(202).json(ebayRepricer.startRun(limit));
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/ebay-repricer/apply", requireAdmin, async (req, res) => {
+    const parsed = z.array(priceChangeSchema).min(1).max(1000).safeParse(req.body?.changes);
     if (!parsed.success) return res.status(400).json({ error: "changes must be [{ itemId, price }]" });
-    res.json({ results: await ebayPriceCheck.applyPrices(parsed.data) });
+    res.json({ results: await ebayRepricer.applyPrices(parsed.data) });
+  });
+
+  app.put("/api/ebay-repricer/listings/:itemId/min", requireAdmin, (req, res) => {
+    const parsed = z.object({ min: z.number().min(0.99).max(10000).nullable() }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Enter a min of at least $0.99" });
+    const listing = ebayRepricer.setMin(String(req.params.itemId), parsed.data.min);
+    if (!listing) return res.status(404).json({ error: "Listing not found" });
+    res.json(listing);
   });
 
   // Amazon repricer (admin page at /#/repricer).

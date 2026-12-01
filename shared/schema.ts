@@ -300,3 +300,38 @@ export const repricerChanges = sqliteTable("repricer_changes", {
     .notNull()
     .$defaultFn(() => new Date().toISOString()),
 });
+
+// eBay repricer (/#/ebay-repricer). What the last check found for each eBay
+// listing (the listing itself is in ebay_listings), plus a min set by hand.
+export const ebayRepricer = sqliteTable("ebay_repricer", {
+  itemId: text("item_id").primaryKey(),
+  minPrice: real("min_price"),
+  ebayPrice: real("ebay_price"),
+  ebayLabel: text("ebay_label"),
+  ebayUrl: text("ebay_url"),
+  amazonPrice: real("amazon_price"),
+  amazonLabel: text("amazon_label"),
+  competitorPrice: real("competitor_price"),
+  targetPrice: real("target_price"),
+  held: integer("held", { mode: "boolean" }).notNull().default(false),
+  status: text("status"),
+  checkedAt: text("checked_at"),
+  changedAt: text("changed_at"),
+});
+
+export type EbayRepricerRow = typeof ebayRepricer.$inferSelect;
+
+// Every eBay price changed from the repricer, automatically or by hand.
+export const ebayRepricerChanges = sqliteTable("ebay_repricer_changes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  itemId: text("item_id").notNull(),
+  title: text("title").notNull(),
+  oldPrice: real("old_price").notNull(),
+  newPrice: real("new_price").notNull(),
+  competitorPrice: real("competitor_price"),
+  reason: text("reason").notNull(),
+  error: text("error"),
+  createdAt: text("created_at")
+    .notNull()
+    .$defaultFn(() => new Date().toISOString()),
+});

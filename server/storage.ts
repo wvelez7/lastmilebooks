@@ -171,6 +171,34 @@ sqlite.exec(`
     error TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
+
+  CREATE TABLE IF NOT EXISTS ebay_repricer (
+    item_id TEXT PRIMARY KEY,
+    min_price REAL,
+    ebay_price REAL,
+    ebay_label TEXT,
+    ebay_url TEXT,
+    amazon_price REAL,
+    amazon_label TEXT,
+    competitor_price REAL,
+    target_price REAL,
+    held INTEGER NOT NULL DEFAULT 0,
+    status TEXT,
+    checked_at TEXT,
+    changed_at TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS ebay_repricer_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    old_price REAL NOT NULL,
+    new_price REAL NOT NULL,
+    competitor_price REAL,
+    reason TEXT NOT NULL,
+    error TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
 `);
 
 // Columns added after a table was first created, which CREATE TABLE IF NOT
