@@ -525,6 +525,10 @@ export function registerInventoryRoutes(app: Express) {
     res.json({ updated: ebayRepricer.setMinPercentBelow(parsed.data.itemIds, parsed.data.percent) });
   });
 
+  app.get("/api/ebay-repricer/listings/:itemId/history", requireAdmin, (req, res) => {
+    res.json(ebayRepricer.listHistory(String(req.params.itemId)));
+  });
+
   app.put("/api/ebay-repricer/listings/:itemId/min", requireAdmin, (req, res) => {
     const parsed = z.object({ min: z.number().min(0.99).max(10000).nullable() }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Enter a min of at least $0.99" });
@@ -561,6 +565,10 @@ export function registerInventoryRoutes(app: Express) {
     } catch (e) {
       res.status(400).json({ error: (e as Error).message });
     }
+  });
+
+  app.get("/api/repricer/listings/:sku/history", requireAdmin, (req, res) => {
+    res.json(repricer.listHistory(String(req.params.sku)));
   });
 
   app.put("/api/repricer/listings/:sku/minmax", requireAdmin, (req, res) => {

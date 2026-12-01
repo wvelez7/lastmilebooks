@@ -7,12 +7,12 @@
 //      held for approval,
 //   4. sends new prices to eBay, but only while switched on.
 // Prices can also be changed by hand from the page (applyPrices).
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, isNull, sql } from "drizzle-orm";
 import { ebayListings, ebayRepricer, ebayRepricerChanges, repricerListings } from "@shared/schema";
 import type { EbayListingRow, EbayRepricerRow } from "@shared/schema";
 import { toIsbn13 } from "@shared/profit";
-import { CONDITION_LABELS, CONDITION_ORDER, normalizeCondition } from "@shared/repricer";
-import type { RepricerCondition } from "@shared/repricer";
+import { CONDITION_LABELS, CONDITION_ORDER, NO_CHANGES, normalizeCondition } from "@shared/repricer";
+import type { PriceChangeTotals, RepricerCondition } from "@shared/repricer";
 import { DEFAULT_EBAY_REPRICER_SETTINGS, ebayRepricerSettingsSchema, effectiveMin } from "@shared/ebayRepricer";
 import type {
   EbayRepricerChange,
@@ -387,8 +387,35 @@ export function setMin(itemId: string, min: number | null): EbayRepricerListing 
 
 // ---- What the page shows ---------------------------------------------------
 
+// Successful changes per listing, for sorting by how much a price has moved.
+function changeTotals(): Map<string, PriceChangeTotals> {
+  const rows = db
+    .select({
+      key: ebayRepricerChanges.itemId,
+      changeCount: sql<number>`count(*)`,
+      netChange: sql<number>`round(sum(${ebayRepricerChanges.newPrice} - ${ebayRepricerChanges.oldPrice}), 2)`,
+      lastChangedAt: sql<string>`max(${ebayRepricerChanges.createdAt})`,
+    })
+    .from(ebayRepricerChanges)
+    .where(isNull(ebayRepricerChanges.error))
+    .groupBy(ebayRepricerChanges.itemId)
+    .all();
+  return new Map(rows.map(({ key, ...t }) => [key, t]));
+}
+
+// Every change for one listing, newest first, failed attempts included.
+export function listHistory(itemId: string): EbayRepricerChange[] {
+  return db
+    .select()
+    .from(ebayRepricerChanges)
+    .where(eq(ebayRepricerChanges.itemId, itemId))
+    .orderBy(desc(ebayRepricerChanges.id))
+    .all();
+}
+
 export function listListings(): EbayRepricerListing[] {
   const found = new Map(db.select().from(ebayRepricer).all().map((r) => [r.itemId, r]));
+  const totals = changeTotals();
   return db
     .select()
     .from(ebayListings)
@@ -422,6 +449,7 @@ export function listListings(): EbayRepricerListing[] {
         status: r?.status ?? null,
         checkedAt: r?.checkedAt ?? null,
         changedAt: r?.changedAt ?? null,
+        ...(totals.get(l.itemId) ?? NO_CHANGES),
       };
     });
 }

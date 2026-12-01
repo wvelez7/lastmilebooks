@@ -10,11 +10,21 @@ import { forgetAdminKey, readAdminKey, saveAdminKey } from "@/lib/adminKey";
 import { CONDITION_LABELS, effectiveMinMax, normalizeCondition } from "@shared/repricer";
 import type { MinMaxSource, RepricerChange, RepricerJob, RepricerListing, RepricerSettings } from "@shared/repricer";
 import AdminNav from "@/components/AdminNav";
+import PriceHistoryDialog, { signedMoney } from "@/components/PriceHistoryDialog";
+import type { HistoryBook, HistoryEntry } from "@/components/PriceHistoryDialog";
 
 // Admin page for the Amazon repricer. Not linked from the site; open
 // /#/repricer and enter the ADMIN_KEY (shared with the other admin pages).
 
 const SHOWN = 200;
+
+const SORTS = [
+  { key: "title", label: "Title" },
+  { key: "price", label: "Price, high to low" },
+  { key: "lowered", label: "Total price change: most lowered" },
+  { key: "raised", label: "Total price change: most raised" },
+] as const;
+type SortKey = (typeof SORTS)[number]["key"];
 
 const FILTERS = [
   { key: "all", label: "All" },
@@ -152,6 +162,8 @@ export default function Repricer() {
   const [changes, setChanges] = useState<RepricerChange[]>([]);
   const [filter, setFilter] = useState<FilterKey>("all");
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<SortKey>("title");
+  const [historyBook, setHistoryBook] = useState<HistoryBook | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -199,6 +211,19 @@ export default function Repricer() {
     const t = setInterval(() => void load(), job?.running ? 10_000 : 60_000);
     return () => clearInterval(t);
   }, [load, job?.running]);
+
+  const loadHistory = useCallback((url: string) => api("GET", url) as Promise<HistoryEntry[]>, [api]);
+
+  function openHistory(l: RepricerListing) {
+    const cond = normalizeCondition(l.condition);
+    setHistoryBook({
+      title: l.title,
+      detail: `${cond ? CONDITION_LABELS[cond] : "Other condition"} · ${l.sku}`,
+      price: l.price,
+      link: { href: `https://www.amazon.com/dp/${l.asin}`, label: "Open on Amazon" },
+      historyUrl: `/api/repricer/listings/${encodeURIComponent(l.sku)}/history`,
+    });
+  }
 
   async function runNow() {
     try {
@@ -270,7 +295,7 @@ export default function Repricer() {
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return listings
+    const out = listings
       .filter((l) => {
         if (filter === "change") return willChange(l);
         if (filter === "atMin") return l.status?.startsWith("At min");
@@ -280,7 +305,12 @@ export default function Repricer() {
         return true;
       })
       .filter((l) => !q || l.title.toLowerCase().includes(q) || l.sku.toLowerCase().includes(q) || l.asin.toLowerCase().includes(q));
-  }, [listings, filter, search]);
+    // Listings come sorted by title.
+    if (sort === "price") out.sort((a, b) => b.price - a.price);
+    else if (sort === "lowered") out.sort((a, b) => a.netChange - b.netChange);
+    else if (sort === "raised") out.sort((a, b) => b.netChange - a.netChange);
+    return out;
+  }, [listings, filter, search, sort]);
 
   if (!adminKey) {
     return (
@@ -391,12 +421,26 @@ export default function Repricer() {
                   {f.key !== "all" && <span className="ml-1 tabular-nums opacity-70">{counts[f.key]}</span>}
                 </Button>
               ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
               <Input
-                className="ml-auto w-full sm:w-64"
+                className="w-full sm:w-64"
                 placeholder="Search title, SKU or ASIN"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
+              <select
+                aria-label="Sort"
+                className="flex h-10 rounded-md border border-input bg-background px-3 text-sm"
+                value={sort}
+                onChange={(e) => setSort(e.target.value as SortKey)}
+              >
+                {SORTS.map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
             </div>
             {listings.length === 0 ? (
               <p className="text-sm text-muted-foreground">No books yet. Press Check now to read your listings from Amazon.</p>
@@ -419,14 +463,14 @@ export default function Repricer() {
                       return (
                         <tr key={l.sku} className="border-b align-top">
                           <td className="py-2 pr-3">
-                            <a
-                              className="line-clamp-2 max-w-xs hover:underline"
-                              href={`https://www.amazon.com/dp/${l.asin}`}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              className="line-clamp-2 max-w-xs text-left hover:underline"
+                              title="Show price history"
+                              onClick={() => openHistory(l)}
                             >
                               {l.title}
-                            </a>
+                            </button>
                             <div className="text-xs text-muted-foreground">
                               {cond ? CONDITION_LABELS[cond] : "Other condition"} · {l.sku}
                             </div>
@@ -434,6 +478,15 @@ export default function Repricer() {
                           <td className="py-2 pr-3 tabular-nums">
                             {money(l.price)}
                             <div className="text-xs text-muted-foreground">+ {money(l.myShipping ?? settings?.myShipping)} ship</div>
+                            {l.changeCount > 0 && (
+                              <button
+                                type="button"
+                                className={`text-xs hover:underline ${l.netChange < 0 ? "text-red-600" : "text-green-700"}`}
+                                onClick={() => openHistory(l)}
+                              >
+                                {signedMoney(l.netChange)} in {l.changeCount} change{l.changeCount === 1 ? "" : "s"}
+                              </button>
+                            )}
                           </td>
                           <td className="py-2 pr-3 tabular-nums">
                             {l.competitorPrice === null ? (
@@ -604,7 +657,16 @@ export default function Repricer() {
                     {changes.map((c) => (
                       <li key={c.id} className="border-b pb-2">
                         <div className="flex justify-between gap-3">
-                          <span className="truncate">{c.title}</span>
+                          {(() => {
+                            const l = listings.find((x) => x.sku === c.sku);
+                            return l ? (
+                              <button type="button" className="truncate text-left hover:underline" onClick={() => openHistory(l)}>
+                                {c.title}
+                              </button>
+                            ) : (
+                              <span className="truncate">{c.title}</span>
+                            );
+                          })()}
                           <span className="shrink-0 tabular-nums">
                             {money(c.oldPrice)} → {money(c.newPrice)}
                           </span>
@@ -621,6 +683,7 @@ export default function Repricer() {
           </div>
         </div>
       </div>
+      <PriceHistoryDialog book={historyBook} onClose={() => setHistoryBook(null)} load={loadHistory} />
     </main>
   );
 }

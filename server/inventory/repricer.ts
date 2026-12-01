@@ -8,17 +8,18 @@
 //   4. sends the new prices to Amazon, but only while switched on; while off
 //      it shows what it would do.
 // Runs on its own every few hours while switched on (startRepricer).
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { repricerChanges, repricerListings } from "@shared/schema";
 import type { RepricerListingRow } from "@shared/schema";
 import {
+  NO_CHANGES,
   CONDITION_ORDER,
   DEFAULT_REPRICER_SETTINGS,
   effectiveMinMax,
   normalizeCondition,
   repricerSettingsSchema,
 } from "@shared/repricer";
-import type { RepricerChange, RepricerJob, RepricerListing, RepricerSettings } from "@shared/repricer";
+import type { PriceChangeTotals, RepricerChange, RepricerJob, RepricerListing, RepricerSettings } from "@shared/repricer";
 import { db } from "../storage";
 import * as amazon from "./amazon";
 import type { ItemOffers } from "./amazon";
@@ -328,14 +329,40 @@ export function startRepricer(): void {
 
 // ---- What the page shows ---------------------------------------------------
 
+// Successful changes per SKU, for sorting by how much a price has moved.
+function changeTotals(): Map<string, PriceChangeTotals> {
+  const rows = db
+    .select({
+      key: repricerChanges.sku,
+      changeCount: sql<number>`count(*)`,
+      netChange: sql<number>`round(sum(${repricerChanges.newPrice} - ${repricerChanges.oldPrice}), 2)`,
+      lastChangedAt: sql<string>`max(${repricerChanges.createdAt})`,
+    })
+    .from(repricerChanges)
+    .where(isNull(repricerChanges.error))
+    .groupBy(repricerChanges.sku)
+    .all();
+  return new Map(rows.map(({ key, ...t }) => [key, t]));
+}
+
 export function listListings(): RepricerListing[] {
+  const totals = changeTotals();
   return db
     .select()
     .from(repricerListings)
     .where(eq(repricerListings.active, true))
     .orderBy(asc(repricerListings.title))
     .all()
-    .map(({ active: _active, ...r }) => ({ ...r, minMaxSource: r.minMaxSource as RepricerListing["minMaxSource"] }));
+    .map(({ active: _active, ...r }) => ({
+      ...r,
+      minMaxSource: r.minMaxSource as RepricerListing["minMaxSource"],
+      ...(totals.get(r.sku) ?? NO_CHANGES),
+    }));
+}
+
+// Every change for one book, newest first, failed attempts included.
+export function listHistory(sku: string): RepricerChange[] {
+  return db.select().from(repricerChanges).where(eq(repricerChanges.sku, sku)).orderBy(desc(repricerChanges.id)).all();
 }
 
 export function listChanges(limit = 300): RepricerChange[] {

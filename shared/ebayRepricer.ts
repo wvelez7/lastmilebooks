@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PriceChangeTotals } from "./repricer";
 
 // eBay repricer (admin page at /#/ebay-repricer). Each listing is priced to
 // match the cheapest other copy in the same or better condition, on eBay or
@@ -45,7 +46,7 @@ export const priceChangeSchema = z.object({
   price: z.number().min(0.99).max(10000),
 });
 
-export interface EbayRepricerListing {
+export interface EbayRepricerListing extends PriceChangeTotals {
   itemId: string;
   sku: string | null;
   title: string;

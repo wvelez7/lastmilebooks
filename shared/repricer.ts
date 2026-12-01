@@ -58,9 +58,18 @@ export function normalizeCondition(raw: string | null | undefined): RepricerCond
   return null;
 }
 
+// What the repricer has changed on a book so far (successful changes only).
+export interface PriceChangeTotals {
+  changeCount: number;
+  netChange: number; // new price minus price before the first change; below 0 = lowered
+  lastChangedAt: string | null;
+}
+
+export const NO_CHANGES: PriceChangeTotals = { changeCount: 0, netChange: 0, lastChangedAt: null };
+
 export type MinMaxSource = "manual" | "new" | "file" | "default";
 
-export interface RepricerListing {
+export interface RepricerListing extends PriceChangeTotals {
   sku: string;
   asin: string;
   title: string;

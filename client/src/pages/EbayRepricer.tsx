@@ -15,6 +15,8 @@ import type {
   EbayRepricerSettings,
 } from "@shared/ebayRepricer";
 import AdminNav from "@/components/AdminNav";
+import PriceHistoryDialog, { signedMoney } from "@/components/PriceHistoryDialog";
+import type { HistoryBook, HistoryEntry } from "@/components/PriceHistoryDialog";
 
 // Admin page for the eBay repricer. Not linked from the site; open
 // /#/ebay-repricer and enter the ADMIN_KEY (shared with the other admin pages).
@@ -34,6 +36,8 @@ type FilterKey = (typeof FILTERS)[number]["key"];
 const SORTS = [
   { key: "price", label: "Price, high to low" },
   { key: "gap", label: "Furthest above the market" },
+  { key: "lowered", label: "Total price change: most lowered" },
+  { key: "raised", label: "Total price change: most raised" },
   { key: "title", label: "Title" },
 ] as const;
 type SortKey = (typeof SORTS)[number]["key"];
@@ -165,6 +169,7 @@ export default function EbayRepricer() {
   const [percent, setPercent] = useState("10");
   const [minPercent, setMinPercent] = useState("20");
   const [applying, setApplying] = useState(false);
+  const [historyBook, setHistoryBook] = useState<HistoryBook | null>(null);
 
   const api = useCallback(
     async (method: string, url: string, body?: unknown) => {
@@ -210,6 +215,18 @@ export default function EbayRepricer() {
     const t = setInterval(() => void load(), job?.running ? 5_000 : 60_000);
     return () => clearInterval(t);
   }, [load, job?.running]);
+
+  const loadHistory = useCallback((url: string) => api("GET", url) as Promise<HistoryEntry[]>, [api]);
+
+  function openHistory(l: EbayRepricerListing) {
+    setHistoryBook({
+      title: l.title,
+      detail: [l.condition ?? "Condition unknown", l.sku].filter(Boolean).join(" · "),
+      price: l.price,
+      link: { href: l.url ?? `https://www.ebay.com/itm/${l.itemId}`, label: "Open on eBay" },
+      historyUrl: `/api/ebay-repricer/listings/${l.itemId}/history`,
+    });
+  }
 
   async function runNow(limit?: number) {
     try {
@@ -347,6 +364,8 @@ export default function EbayRepricer() {
           l.itemId.includes(q),
       );
     if (sort === "gap") out.sort((a, b) => gap(b) - gap(a));
+    else if (sort === "lowered") out.sort((a, b) => a.netChange - b.netChange);
+    else if (sort === "raised") out.sort((a, b) => b.netChange - a.netChange);
     else if (sort === "title") out.sort((a, b) => a.title.localeCompare(b.title));
     return out;
   }, [listings, filter, search, sort]);
@@ -585,14 +604,14 @@ export default function EbayRepricer() {
                             />
                           </td>
                           <td className="py-2 pr-3">
-                            <a
-                              className="line-clamp-2 max-w-xs hover:underline"
-                              href={l.url ?? `https://www.ebay.com/itm/${l.itemId}`}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              className="line-clamp-2 max-w-xs text-left hover:underline"
+                              title="Show price history"
+                              onClick={() => openHistory(l)}
                             >
                               {l.title}
-                            </a>
+                            </button>
                             <div className="text-xs text-muted-foreground">
                               {l.condition ?? "Condition unknown"}
                               {l.sku ? ` · ${l.sku}` : ""}
@@ -603,6 +622,15 @@ export default function EbayRepricer() {
                             <div className="text-xs text-muted-foreground">
                               + {money(ship)} ship{l.shipping === null ? " (est.)" : ""}
                             </div>
+                            {l.changeCount > 0 && (
+                              <button
+                                type="button"
+                                className={`text-xs hover:underline ${l.netChange < 0 ? "text-red-600" : "text-green-700"}`}
+                                onClick={() => openHistory(l)}
+                              >
+                                {signedMoney(l.netChange)} in {l.changeCount} change{l.changeCount === 1 ? "" : "s"}
+                              </button>
+                            )}
                           </td>
                           <td className="py-2 pr-3 tabular-nums">
                             {l.ebayPrice === null ? (
@@ -785,7 +813,16 @@ export default function EbayRepricer() {
                   {changes.map((c) => (
                     <li key={c.id} className="border-b pb-2">
                       <div className="flex justify-between gap-3">
-                        <span className="truncate">{c.title}</span>
+                        {(() => {
+                          const l = listings.find((x) => x.itemId === c.itemId);
+                          return l ? (
+                            <button type="button" className="truncate text-left hover:underline" onClick={() => openHistory(l)}>
+                              {c.title}
+                            </button>
+                          ) : (
+                            <span className="truncate">{c.title}</span>
+                          );
+                        })()}
                         <span className="shrink-0 tabular-nums">
                           {money(c.oldPrice)} → {money(c.newPrice)}
                         </span>
@@ -804,6 +841,7 @@ export default function EbayRepricer() {
           </Card>
         </div>
       </div>
+      <PriceHistoryDialog book={historyBook} onClose={() => setHistoryBook(null)} load={loadHistory} />
     </main>
   );
 }
