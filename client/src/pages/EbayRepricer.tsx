@@ -693,7 +693,8 @@ export default function EbayRepricer() {
                 >
                   <p className="text-sm text-muted-foreground">
                     Each listing matches the cheapest other copy in the same or better condition, on eBay or on Amazon,
-                    shipping included. Your shipping is taken off, so buyers pay the same in total.
+                    shipping included. Your shipping is taken off, so buyers pay the same in total. Against Amazon, the price
+                    then goes a further percent lower.
                   </p>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <NumberField
@@ -724,6 +725,14 @@ export default function EbayRepricer() {
                       value={draft.undercut}
                       onChange={(n) => set("undercut", n)}
                       hint="$0 matches it"
+                    />
+                    <NumberField
+                      id="amazonDiscount"
+                      label="Under Amazon by %"
+                      step="1"
+                      value={draft.amazonDiscountPercent}
+                      onChange={(n) => set("amazonDiscountPercent", n)}
+                      hint="after taking off your shipping; 0 matches Amazon"
                     />
                     <NumberField
                       id="holdPercent"

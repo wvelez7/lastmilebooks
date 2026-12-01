@@ -16,6 +16,8 @@ export const ebayRepricerSettingsSchema = z.object({
   // automatic drops never lower the min further.
   minPercentBelow: z.number().min(0).max(99),
   undercut: z.number().min(0).max(20), // go this much below the cheapest copy; 0 = match it
+  // Against an Amazon copy: take off your shipping, then this percent more.
+  amazonDiscountPercent: z.number().min(0).max(90),
   holdPercent: z.number().min(1).max(100), // bigger drops wait for you to approve them
   compareAmazon: z.boolean(),
   competeWithFba: z.boolean(),
@@ -31,6 +33,7 @@ export const DEFAULT_EBAY_REPRICER_SETTINGS: EbayRepricerSettings = {
   defaultMin: 5,
   minPercentBelow: 0,
   undercut: 0,
+  amazonDiscountPercent: 10,
   holdPercent: 50,
   compareAmazon: true,
   competeWithFba: true,

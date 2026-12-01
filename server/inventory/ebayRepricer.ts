@@ -95,21 +95,30 @@ export function decidePrice(
     .sort((a, b) => landed(a) - landed(b));
   const best = (src: Rival["source"]) => fair.find((r) => r.source === src) ?? null;
   const base = { ebay: best("eBay"), amazon: best("Amazon"), competitorPrice: null, target: null, held: false };
-  const lowest = fair[0];
-  if (!lowest) return { ...base, status: "No competition: kept" };
+  if (!fair.length) return { ...base, status: "No competition: kept" };
 
   const myShipping = l.shipping ?? s.shippingEstimate;
   const min = minPrice ?? s.defaultMin;
-  const wanted = round(landed(lowest) - myShipping - s.undercut);
+  // eBay copies are matched after taking off your shipping; Amazon copies are
+  // beaten by a further percent, since buyers there don't pay you shipping.
+  const wantedFor = (r: Rival) =>
+    r.source === "Amazon"
+      ? round((landed(r) - myShipping) * (1 - s.amazonDiscountPercent / 100) - s.undercut)
+      : round(landed(r) - myShipping - s.undercut);
+  const lowest = fair.reduce((a, b) => (wantedFor(b) < wantedFor(a) ? b : a));
+  const wanted = wantedFor(lowest);
   const out = { ...base, competitorPrice: landed(lowest) };
-  const from = `${lowest.source} ${rivalLabel(lowest)}`;
+  const from =
+    lowest.source === "Amazon" && s.amazonDiscountPercent > 0
+      ? `${s.amazonDiscountPercent}% under Amazon ${rivalLabel(lowest)}`
+      : `${lowest.source} ${rivalLabel(lowest)}`;
 
   if (wanted >= l.price - 0.005) {
     if (s.allowRaise && wanted - l.price >= 0.01) return { ...out, target: wanted, status: `Raising to ${from}` };
     return { ...out, status: "Already the lowest" };
   }
   let target = wanted;
-  let status = `Matching ${from}`;
+  let status = lowest.source === "Amazon" && s.amazonDiscountPercent > 0 ? `Pricing ${from}` : `Matching ${from}`;
   if (wanted < min) {
     if (l.price <= min) return { ...out, status: `At min: ${from} is lower` };
     target = min;
