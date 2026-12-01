@@ -457,6 +457,14 @@ export function registerInventoryRoutes(app: Express) {
     res.json({ results: await ebayRepricer.applyPrices(parsed.data) });
   });
 
+  app.post("/api/ebay-repricer/min-percent", requireAdmin, (req, res) => {
+    const parsed = z
+      .object({ itemIds: z.array(z.string().regex(/^\d+$/)).min(1).max(5000), percent: z.number().gt(0).lt(100) })
+      .safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Pick listings and a percent between 0 and 100" });
+    res.json({ updated: ebayRepricer.setMinPercentBelow(parsed.data.itemIds, parsed.data.percent) });
+  });
+
   app.put("/api/ebay-repricer/listings/:itemId/min", requireAdmin, (req, res) => {
     const parsed = z.object({ min: z.number().min(0.99).max(10000).nullable() }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Enter a min of at least $0.99" });

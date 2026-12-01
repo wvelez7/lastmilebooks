@@ -11,6 +11,10 @@ export const ebayRepricerSettingsSchema = z.object({
   // Your listings use calculated shipping, so eBay doesn't say what buyers pay.
   shippingEstimate: z.number().min(0).max(50),
   defaultMin: z.number().min(0.99, "The lowest eBay price is $0.99"),
+  // Min as a percent below each book's starting price (0 = off). The starting
+  // price is what it was listed at, or the last price you set by hand, so
+  // automatic drops never lower the min further.
+  minPercentBelow: z.number().min(0).max(99),
   undercut: z.number().min(0).max(20), // go this much below the cheapest copy; 0 = match it
   holdPercent: z.number().min(1).max(100), // bigger drops wait for you to approve them
   compareAmazon: z.boolean(),
@@ -25,6 +29,7 @@ export const DEFAULT_EBAY_REPRICER_SETTINGS: EbayRepricerSettings = {
   intervalHours: 12,
   shippingEstimate: 4,
   defaultMin: 5,
+  minPercentBelow: 0,
   undercut: 0,
   holdPercent: 50,
   compareAmazon: true,
@@ -48,7 +53,8 @@ export interface EbayRepricerListing {
   quantity: number;
   url: string | null;
   imageUrl: string | null;
-  minPrice: number | null; // set by hand; otherwise the default min
+  minPrice: number | null; // set by hand; otherwise worked out by effectiveMin
+  basePrice: number | null; // the starting price the percent min is taken from
   ebayPrice: number | null; // cheapest other eBay copy, with shipping
   ebayLabel: string | null;
   ebayUrl: string | null;
@@ -60,6 +66,22 @@ export interface EbayRepricerListing {
   status: string | null;
   checkedAt: string | null;
   changedAt: string | null;
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+// A min set by hand wins; otherwise the higher of the default min and the
+// percent below the starting price.
+export function effectiveMin(
+  l: { minPrice: number | null; basePrice: number | null; price: number },
+  s: EbayRepricerSettings,
+): { min: number; source: "manual" | "percent" | "default" } {
+  if (l.minPrice !== null) return { min: l.minPrice, source: "manual" };
+  if (s.minPercentBelow > 0) {
+    const pct = Math.max(0.99, round((l.basePrice ?? l.price) * (1 - s.minPercentBelow / 100)));
+    if (pct > s.defaultMin) return { min: pct, source: "percent" };
+  }
+  return { min: s.defaultMin, source: "default" };
 }
 
 export interface EbayRepricerJob {

@@ -13,7 +13,7 @@ import type { EbayListingRow, EbayRepricerRow } from "@shared/schema";
 import { toIsbn13 } from "@shared/profit";
 import { CONDITION_LABELS, CONDITION_ORDER, normalizeCondition } from "@shared/repricer";
 import type { RepricerCondition } from "@shared/repricer";
-import { DEFAULT_EBAY_REPRICER_SETTINGS, ebayRepricerSettingsSchema } from "@shared/ebayRepricer";
+import { DEFAULT_EBAY_REPRICER_SETTINGS, ebayRepricerSettingsSchema, effectiveMin } from "@shared/ebayRepricer";
 import type {
   EbayRepricerChange,
   EbayRepricerJob,
@@ -248,6 +248,9 @@ async function run(limit?: number): Promise<void> {
       job.checked++;
       const isbn = isbnOf(l);
       const saved = readRepricerRow(l.itemId);
+      // The first price seen is the starting price for the percent min.
+      const basePrice = saved?.basePrice ?? l.price;
+      if (saved?.basePrice == null) saveRepricerRow(l.itemId, { basePrice });
       if (!isbn) {
         saveRepricerRow(l.itemId, { status: "No ISBN on the listing", targetPrice: null, held: false, checkedAt: now });
         continue;
@@ -261,7 +264,8 @@ async function run(limit?: number): Promise<void> {
         saveRepricerRow(l.itemId, { status: `Price check failed: ${(e as Error).message}`, targetPrice: null, held: false, checkedAt: now });
         continue;
       }
-      const d = decidePrice(l, saved?.minPrice ?? null, rivals, settings);
+      const { min } = effectiveMin({ minPrice: saved?.minPrice ?? null, basePrice, price: l.price }, settings);
+      const d = decidePrice(l, min, rivals, settings);
       const patch: Partial<EbayRepricerRow> = {
         ebayPrice: d.ebay ? landed(d.ebay) : null,
         ebayLabel: d.ebay ? rivalLabel(d.ebay) : null,
@@ -329,7 +333,8 @@ export async function applyPrices(
       await ebay.setListingPrice(itemId, price);
       db.update(ebayListings).set({ price }).where(eq(ebayListings.itemId, itemId)).run();
       if (reason === "Changed by hand") {
-        saveRepricerRow(itemId, { targetPrice: null, held: false, status: "Changed by hand", changedAt: new Date().toISOString() });
+        // A price set by hand is the new starting price for the percent min.
+        saveRepricerRow(itemId, { targetPrice: null, held: false, basePrice: price, status: "Changed by hand", changedAt: new Date().toISOString() });
       }
     } catch (e) {
       error = (e as Error).message;
@@ -350,6 +355,19 @@ export async function applyPrices(
     results.push(error ? { itemId, price, ok: false, error } : { itemId, price, ok: true });
   }
   return results;
+}
+
+// Sets each book's min to a percent below its current price, by hand.
+export function setMinPercentBelow(itemIds: string[], percent: number): number {
+  let n = 0;
+  for (const itemId of itemIds) {
+    const l = db.select().from(ebayListings).where(eq(ebayListings.itemId, itemId)).get();
+    if (!l) continue;
+    saveRepricerRow(itemId, { minPrice: Math.max(0.99, round(l.price * (1 - percent / 100))) });
+    n++;
+  }
+  inventoryStore.log("info", `eBay repricer: min set to ${percent}% below the current price on ${n} listings`);
+  return n;
 }
 
 export function setMin(itemId: string, min: number | null): EbayRepricerListing | null {
@@ -382,6 +400,7 @@ export function listListings(): EbayRepricerListing[] {
         url: l.url,
         imageUrl: l.imageUrl,
         minPrice: r?.minPrice ?? null,
+        basePrice: r?.basePrice ?? null,
         ebayPrice: r?.ebayPrice ?? null,
         ebayLabel: r?.ebayLabel ?? null,
         ebayUrl: r?.ebayUrl ?? null,

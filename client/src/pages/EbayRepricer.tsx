@@ -7,6 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { forgetAdminKey, readAdminKey, saveAdminKey } from "@/lib/adminKey";
+import { effectiveMin } from "@shared/ebayRepricer";
 import type {
   EbayRepricerChange,
   EbayRepricerJob,
@@ -89,27 +90,34 @@ function NumberField({
 
 function MinEditor({
   listing,
-  defaultMin,
+  settings,
   onSave,
 }: {
   listing: EbayRepricerListing;
-  defaultMin: number;
+  settings: EbayRepricerSettings;
   onSave: (min: number | null) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
   const [min, setMin] = useState("");
+  const current = effectiveMin(listing, settings);
   if (!editing) {
     return (
       <button
         type="button"
         className="text-left hover:underline"
         onClick={() => {
-          setMin(String(listing.minPrice ?? defaultMin));
+          setMin(String(current.min));
           setEditing(true);
         }}
       >
-        <span className="tabular-nums">{money(listing.minPrice ?? defaultMin)}</span>
-        <span className="block text-xs text-muted-foreground">{listing.minPrice === null ? "default" : "set by hand"}</span>
+        <span className="tabular-nums">{money(current.min)}</span>
+        <span className="block text-xs text-muted-foreground">
+          {current.source === "manual"
+            ? "set by hand"
+            : current.source === "percent"
+              ? `${settings.minPercentBelow}% below ${money(listing.basePrice ?? listing.price)}`
+              : "default"}
+        </span>
       </button>
     );
   }
@@ -127,7 +135,7 @@ function MinEditor({
       </Button>
       {listing.minPrice !== null && (
         <Button size="sm" type="button" variant="ghost" onClick={() => void onSave(null).then(() => setEditing(false))}>
-          Default
+          Automatic
         </Button>
       )}
       <Button size="sm" type="button" variant="ghost" onClick={() => setEditing(false)}>
@@ -155,6 +163,7 @@ export default function EbayRepricer() {
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [percent, setPercent] = useState("10");
+  const [minPercent, setMinPercent] = useState("20");
   const [applying, setApplying] = useState(false);
 
   const api = useCallback(
@@ -279,6 +288,22 @@ export default function EbayRepricer() {
   }
 
   // Fills in a price that's this percent below each selected book's price.
+  // Sets each selected book's min to a percent below its current price.
+  async function setMinsBelow() {
+    const pct = Number(minPercent);
+    if (!(pct > 0 && pct < 100)) {
+      toast({ title: "Enter a percent between 1 and 99", variant: "destructive" });
+      return;
+    }
+    try {
+      const { updated } = await api("POST", "/api/ebay-repricer/min-percent", { itemIds: Array.from(selected), percent: pct });
+      toast({ title: `Min set to ${pct}% below the current price on ${updated} listing${updated === 1 ? "" : "s"}`, description: "Used from the next check." });
+      await load();
+    } catch (e) {
+      toast({ title: "Couldn't set the mins", description: (e as Error).message, variant: "destructive" });
+    }
+  }
+
   function cutSelected() {
     const pct = Number(percent);
     if (!(pct > 0 && pct < 100)) return;
@@ -493,6 +518,20 @@ export default function EbayRepricer() {
               <Button size="sm" variant="outline" disabled={!selected.size} onClick={cutSelected}>
                 Fill in
               </Button>
+              <span className="ml-2 text-muted-foreground">Set min to</span>
+              <Input
+                className="h-8 w-16"
+                type="number"
+                min="1"
+                max="99"
+                aria-label="Min percent below current price"
+                value={minPercent}
+                onChange={(e) => setMinPercent(e.target.value)}
+              />
+              <span className="text-muted-foreground">% below current price</span>
+              <Button size="sm" variant="outline" disabled={!selected.size} onClick={setMinsBelow}>
+                Set min
+              </Button>
               <Button className="ml-auto" size="sm" disabled={!selected.size || applying} onClick={() => apply(Array.from(selected))}>
                 {applying ? "Changing…" : `Change ${selected.size || ""} on eBay`}
               </Button>
@@ -620,7 +659,7 @@ export default function EbayRepricer() {
                             )}
                           </td>
                           <td className="py-2 pr-3">
-                            {settings && <MinEditor listing={l} defaultMin={settings.defaultMin} onSave={(mn) => saveMin(l.itemId, mn)} />}
+                            {settings && <MinEditor listing={l} settings={settings} onSave={(mn) => saveMin(l.itemId, mn)} />}
                           </td>
                           <td className={`py-2 ${l.held ? "text-amber-700" : "text-muted-foreground"}`}>{l.status ?? "Not checked yet"}</td>
                         </tr>
@@ -670,6 +709,14 @@ export default function EbayRepricer() {
                       value={draft.defaultMin}
                       onChange={(n) => set("defaultMin", n)}
                       hint="never below this; set a min per book in the table"
+                    />
+                    <NumberField
+                      id="minPercentBelow"
+                      label="Min: % below starting price"
+                      step="1"
+                      value={draft.minPercentBelow}
+                      onChange={(n) => set("minPercentBelow", n)}
+                      hint="0 turns this off. Starting price = listed price, or the last price you set by hand"
                     />
                     <NumberField
                       id="undercut"
