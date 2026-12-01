@@ -14,6 +14,7 @@ import Repricer from "@/pages/Repricer";
 import EbayRepricer from "@/pages/EbayRepricer";
 import Profit from "@/pages/Profit";
 import Dashboard from "@/pages/Dashboard";
+import Goodwill from "@/pages/Goodwill";
 
 function AppRouter() {
   return (
@@ -27,6 +28,7 @@ function AppRouter() {
       <Route path="/repricer" component={Repricer} />
       <Route path="/ebay-repricer" component={EbayRepricer} />
       <Route path="/profit" component={Profit} />
+      <Route path="/goodwill" component={Goodwill} />
       <Route component={NotFound} />
     </Switch>
   );

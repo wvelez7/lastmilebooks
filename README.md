@@ -108,6 +108,15 @@ Phone page at `/#/scan` (enter `ADMIN_KEY`; it's remembered on the device). Scan
 - A scan matches the listing's ISBN (either length) or its Custom label. Books you don't have listed show the cheapest fixed-price US listings from other sellers instead.
 - Profit = book price + shipping charged − eBay fees − postage and supplies − cost of the book. eBay's fee is charged on the total including shipping and the buyer's sales tax. Set the rates and your costs on the **Costs** tab; the calculation is in `shared/profit.ts`. Calculated-shipping listings assume the buyer's shipping equals your postage. Promoted Listings fees aren't included.
 
+## ShopGoodwill finder
+
+Admin page at `/#/goodwill`. It ranks ShopGoodwill book listings by estimated resale profit. Nothing here bids or buys.
+
+- ShopGoodwill's terms of use (checked 2026-12-01) forbid robots, scrapers and outside apps that read the site or extract data. Its robots.txt also sets a 120-second crawl delay. So the app never contacts ShopGoodwill. Open a listing yourself, press Ctrl+A and Ctrl+C, and paste the text. The page fills in the title, item number, price, shipping, end time (read as Pacific), lot size and any ISBNs, and you correct anything it got wrong. Add ISBNs or titles you can read from the photos.
+- Each book is looked up with the same Amazon (SP-API catalog and offers) and eBay (Browse) calls the scanner uses, one book at a time. Answers are cached for a day. A title with no ISBN is matched to the first Amazon catalog result, so its confidence is low.
+- Profit per book is the better of Amazon (`computeAmazonProfit`, priced to match the lowest used offer) and eBay (`computeProfit`, cheapest fixed-price listing). Both use the fee rates from the scanner and the postage and supplies from `/#/profit` and `/#/supplies`. Books that wouldn't pay count as $0. Listing profit = that total − (bid + ShopGoodwill shipping) × (1 + tax). The highest bid leaves the profit you set. The calculation is in `shared/goodwill.ts`.
+- Listings that ended more than a week ago are removed when the server starts.
+
 ## Service area
 
 Murrieta · Menifee · Temecula · surrounding Riverside County, CA.
