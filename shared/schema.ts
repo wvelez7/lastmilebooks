@@ -271,6 +271,10 @@ export const repricerListings = sqliteTable("repricer_listings", {
   minPrice: real("min_price"),
   maxPrice: real("max_price"),
   minMaxSource: text("min_max_source"), // "manual" | "file" | null
+  // Seller Central's own min/max price thresholds: Amazon deactivates an offer
+  // priced outside them, so the repricer stays inside.
+  amazonMin: real("amazon_min"),
+  amazonMax: real("amazon_max"),
   competitorPrice: real("competitor_price"), // landed: price plus shipping
   competitorLabel: text("competitor_label"),
   competitors: integer("competitors"),

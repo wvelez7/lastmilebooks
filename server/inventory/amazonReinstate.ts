@@ -234,7 +234,7 @@ export async function applyPrices(changes: { sku: string; price: number }[]) {
         oldPrice: row?.price ?? 0,
         newPrice: round(price),
         competitorPrice: row?.competitorPrice ?? null,
-        reason: "Lowered to reinstate after a pricing error",
+        reason: "Restored after Amazon deactivated it for a pricing error",
         error,
       })
       .run();
@@ -242,6 +242,6 @@ export async function applyPrices(changes: { sku: string; price: number }[]) {
     await new Promise((res) => setTimeout(res, 250));
   }
   const ok = results.filter((r) => r.ok).length;
-  inventoryStore.log("info", `Amazon pricing-error fix: lowered ${ok} of ${changes.length} prices`);
+  inventoryStore.log("info", `Amazon pricing-error fix: changed ${ok} of ${changes.length} prices`);
   return results;
 }

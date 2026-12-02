@@ -81,6 +81,8 @@ export interface RepricerListing extends PriceChangeTotals {
   minPrice: number | null; // set by hand or from a SmartRepricer file
   maxPrice: number | null;
   minMaxSource: "manual" | "file" | null;
+  amazonMin: number | null; // Seller Central min price threshold
+  amazonMax: number | null; // Seller Central max price threshold
   competitorPrice: number | null; // their price plus shipping
   competitorLabel: string | null;
   competitors: number | null;

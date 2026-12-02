@@ -70,12 +70,20 @@ function conditionLabel(c: string) {
 
 // Exported for testing.
 export function decidePrice(
-  l: Pick<RepricerListing, "condition" | "price" | "minPrice" | "maxPrice" | "minMaxSource" | "openedAt" | "firstPrice">,
+  l: Pick<RepricerListing, "condition" | "price" | "minPrice" | "maxPrice" | "minMaxSource" | "openedAt" | "firstPrice"> &
+    Partial<Pick<RepricerListing, "amazonMin" | "amazonMax">>,
   item: ItemOffers,
   s: RepricerSettings,
   now = Date.now(),
 ): Decision {
-  const mine = item.offers.find((o) => o.mine);
+  // Amazon doesn't always flag our offer, so the one at our price in our
+  // condition is taken to be ours.
+  const flagged = item.offers.find((o) => o.mine);
+  const byPrice = flagged
+    ? undefined
+    : item.offers.find((o) => !o.fba && Math.abs(o.price - l.price) < 0.01 && normalizeCondition(o.condition) === normalizeCondition(l.condition));
+  const mine = flagged ?? byPrice;
+  item = byPrice ? { ...item, offers: item.offers.map((o) => (o === byPrice ? { ...o, mine: true } : o)) } : item;
   const myShipping = mine?.shipping ?? s.myShipping;
   const base = {
     competitorPrice: null,
@@ -88,7 +96,10 @@ export function decidePrice(
   const myCondition = normalizeCondition(l.condition);
   if (!myCondition) return { ...base, target: null, status: "Condition isn't repriced" };
   if (item.error) return { ...base, target: null, status: `Price check failed: ${item.error}` };
-  const { min, max } = effectiveMinMax(l, s, now);
+  const range = effectiveMinMax(l, s, now);
+  // Never outside Seller Central's thresholds, or Amazon deactivates the offer.
+  const min = round(Math.max(range.min, l.amazonMin ?? 0));
+  const max = round(Math.min(range.max, l.amazonMax ?? Infinity));
   if (min > max) return { ...base, target: null, status: `Min $${min.toFixed(2)} is above max $${max.toFixed(2)}` };
 
   const rivals = item.offers
@@ -239,6 +250,23 @@ async function run(): Promise<void> {
     saveListings(found);
     inventoryStore.setState(LISTINGS_AT_KEY, new Date().toISOString());
 
+    // Seller Central's min/max for every book, so no price goes outside them.
+    const unread = new Set<string>();
+    const listed = db.select().from(repricerListings).where(eq(repricerListings.active, true)).all();
+    for (let i = 0; i < listed.length; i++) {
+      job.step = `Reading Amazon's min/max: ${i + 1} of ${listed.length} books`;
+      try {
+        const state = await amazon.getListingState(listed[i].sku);
+        db.update(repricerListings)
+          .set({ amazonMin: state.minAllowed, amazonMax: state.maxAllowed })
+          .where(eq(repricerListings.sku, listed[i].sku))
+          .run();
+      } catch {
+        unread.add(listed[i].sku);
+      }
+      await new Promise((r) => setTimeout(r, 220)); // listing calls allow 5 a second
+    }
+
     const rows = db.select().from(repricerListings).where(eq(repricerListings.active, true)).all();
     const offers = new Map<string, ItemOffers>();
     for (const isNew of [false, true]) {
@@ -258,7 +286,9 @@ async function run(): Promise<void> {
     const now = new Date().toISOString();
     for (const row of rows) {
       const item = offers.get(`${row.condition === "new"}:${row.asin}`) ?? { asin: row.asin, offers: [], buyBox: null, error: null };
-      const d = decidePrice({ ...row, minMaxSource: row.minMaxSource as RepricerListing["minMaxSource"] }, item, settings);
+      const d: Decision = unread.has(row.sku)
+        ? { ...decidePrice({ ...row, minMaxSource: row.minMaxSource as RepricerListing["minMaxSource"] }, item, settings), target: null, status: "Couldn't read Amazon's min/max: left alone" }
+        : decidePrice({ ...row, minMaxSource: row.minMaxSource as RepricerListing["minMaxSource"] }, item, settings);
       job.checked++;
       const patch: Partial<RepricerListingRow> = {
         competitorPrice: d.competitorPrice,
