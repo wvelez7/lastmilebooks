@@ -384,15 +384,26 @@ export async function setOfferPrice(sku: string, price: number): Promise<void> {
 export interface ListingState {
   statuses: string[]; // e.g. ["DISCOVERABLE"]; "BUYABLE" when it can be bought
   issues: { code: string; message: string; severity: string; categories: string[] }[];
+  // The price and the min/max price thresholds set in Seller Central (or by a repricer).
+  ourPrice: number | null;
+  minAllowed: number | null;
+  maxAllowed: number | null;
 }
+
+type Schedule = { schedule?: { value_with_tax?: number }[] }[];
+const scheduleValue = (s: Schedule | undefined) => s?.[0]?.schedule?.[0]?.value_with_tax ?? null;
 
 // What Amazon says about one of our listings: whether it can be bought, and why not.
 export async function getListingState(sku: string): Promise<ListingState> {
-  const qs = new URLSearchParams({ marketplaceIds: marketplaceId(), includedData: "summaries,issues" });
+  const qs = new URLSearchParams({ marketplaceIds: marketplaceId(), includedData: "summaries,issues,attributes" });
   const page = await spGet<{
+    attributes?: {
+      purchasable_offer?: { our_price?: Schedule; minimum_seller_allowed_price?: Schedule; maximum_seller_allowed_price?: Schedule }[];
+    };
     summaries?: { status?: string[] }[];
     issues?: { code?: string; message?: string; severity?: string; categories?: string[] }[];
   }>(`/listings/2021-08-01/items/${encodeURIComponent(process.env.AMAZON_SELLER_ID!)}/${encodeURIComponent(sku)}?${qs}`, "listing check");
+  const offer = page.attributes?.purchasable_offer?.[0];
   return {
     statuses: page.summaries?.[0]?.status ?? [],
     issues: (page.issues ?? []).map((i) => ({
@@ -401,6 +412,9 @@ export async function getListingState(sku: string): Promise<ListingState> {
       severity: i.severity ?? "",
       categories: i.categories ?? [],
     })),
+    ourPrice: scheduleValue(offer?.our_price),
+    minAllowed: scheduleValue(offer?.minimum_seller_allowed_price),
+    maxAllowed: scheduleValue(offer?.maximum_seller_allowed_price),
   };
 }
 

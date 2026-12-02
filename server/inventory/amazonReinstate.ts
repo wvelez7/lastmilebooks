@@ -33,6 +33,9 @@ export interface ReinstateRow {
   condition: RepricerCondition | null;
   price: number;
   issue: string | null; // Amazon's reason, when it's about the price
+  issueKind: "above max" | "below min" | "too high" | "other";
+  minAllowed: number | null; // Seller Central min price threshold
+  maxAllowed: number | null; // Seller Central max price threshold
   referencePrice: number | null; // named in Amazon's message, if any
   competitorPrice: number | null; // cheapest other copy, with shipping
   min: number;
@@ -143,14 +146,37 @@ async function run(): Promise<void> {
       }));
     job.inactive = inactive.length;
 
-    const priced: (typeof inactive[number] & { issue: string; referencePrice: number | null })[] = [];
+    const priced: (typeof inactive[number] & {
+      issue: string;
+      issueKind: ReinstateRow["issueKind"];
+      referencePrice: number | null;
+      minAllowed: number | null;
+      maxAllowed: number | null;
+    })[] = [];
     for (let i = 0; i < inactive.length; i++) {
       const r = inactive[i];
       job.step = `Asking Amazon why: ${i + 1} of ${inactive.length} inactive books`;
       try {
         const state = await amazon.getListingState(r.sku);
         const issue = state.issues.find(isPriceIssue);
-        if (issue) priced.push({ ...r, issue: issue.message, referencePrice: referencePriceIn(issue.message) });
+        if (issue) {
+          const kind: ReinstateRow["issueKind"] = /maximum price/i.test(issue.message)
+            ? "above max"
+            : /minimum price/i.test(issue.message)
+              ? "below min"
+              : /higher than expected/i.test(issue.message)
+                ? "too high"
+                : "other";
+          if (!(r.price > 0) && state.ourPrice) r.price = state.ourPrice;
+          priced.push({
+            ...r,
+            issue: issue.message,
+            issueKind: kind,
+            referencePrice: referencePriceIn(issue.message),
+            minAllowed: state.minAllowed,
+            maxAllowed: state.maxAllowed,
+          });
+        }
         else job.other.push({ sku: r.sku, title: r.title, reason: state.issues.map((x) => x.message).join(" ") || "No reason given" });
       } catch (e) {
         job.other.push({ sku: r.sku, title: r.title, reason: `Couldn't check: ${(e as Error).message}` });
