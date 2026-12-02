@@ -381,6 +381,29 @@ export async function setOfferPrice(sku: string, price: number): Promise<void> {
   if (error) throw error;
 }
 
+export interface ListingState {
+  statuses: string[]; // e.g. ["DISCOVERABLE"]; "BUYABLE" when it can be bought
+  issues: { code: string; message: string; severity: string; categories: string[] }[];
+}
+
+// What Amazon says about one of our listings: whether it can be bought, and why not.
+export async function getListingState(sku: string): Promise<ListingState> {
+  const qs = new URLSearchParams({ marketplaceIds: marketplaceId(), includedData: "summaries,issues" });
+  const page = await spGet<{
+    summaries?: { status?: string[] }[];
+    issues?: { code?: string; message?: string; severity?: string; categories?: string[] }[];
+  }>(`/listings/2021-08-01/items/${encodeURIComponent(process.env.AMAZON_SELLER_ID!)}/${encodeURIComponent(sku)}?${qs}`, "listing check");
+  return {
+    statuses: page.summaries?.[0]?.status ?? [],
+    issues: (page.issues ?? []).map((i) => ({
+      code: i.code ?? "",
+      message: i.message ?? "",
+      severity: i.severity ?? "",
+      categories: i.categories ?? [],
+    })),
+  };
+}
+
 export interface CompetingOffer {
   sellerId: string | null;
   condition: string; // as Amazon sends it, e.g. "VeryGood" or "very_good"

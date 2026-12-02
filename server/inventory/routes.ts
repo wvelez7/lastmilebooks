@@ -25,6 +25,7 @@ import * as ebay from "./ebay";
 import * as amazon from "./amazon";
 import * as amazonReturns from "./amazonReturns";
 import * as repricer from "./repricer";
+import * as amazonReinstate from "./amazonReinstate";
 import * as ebayRepricer from "./ebayRepricer";
 import { ebayRepricerSettingsSchema, priceChangeSchema } from "@shared/ebayRepricer";
 import * as profit from "./profit";
@@ -565,6 +566,29 @@ export function registerInventoryRoutes(app: Express) {
     } catch (e) {
       res.status(400).json({ error: (e as Error).message });
     }
+  });
+
+  // Books Amazon deactivated for a suspected pricing error.
+  app.get("/api/repricer/reinstate", requireAdmin, (_req, res) => {
+    res.json(amazonReinstate.reinstateJob());
+  });
+
+  app.post("/api/repricer/reinstate/check", requireAdmin, (_req, res) => {
+    try {
+      res.status(202).json(amazonReinstate.startCheck());
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/repricer/reinstate/apply", requireAdmin, async (req, res) => {
+    const parsed = z
+      .array(z.object({ sku: z.string().min(1).max(60), price: z.number().min(0.99).max(10000) }))
+      .min(1)
+      .max(1000)
+      .safeParse(req.body?.changes);
+    if (!parsed.success) return res.status(400).json({ error: "changes must be [{ sku, price }]" });
+    res.json({ results: await amazonReinstate.applyPrices(parsed.data) });
   });
 
   app.get("/api/repricer/listings/:sku/history", requireAdmin, (req, res) => {
