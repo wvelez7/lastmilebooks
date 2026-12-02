@@ -26,6 +26,7 @@ import * as amazon from "./amazon";
 import * as amazonReturns from "./amazonReturns";
 import * as repricer from "./repricer";
 import * as amazonReinstate from "./amazonReinstate";
+import * as amazonOffers from "./amazonOffers";
 import * as ebayRepricer from "./ebayRepricer";
 import { ebayRepricerSettingsSchema, priceChangeSchema } from "@shared/ebayRepricer";
 import * as profit from "./profit";
@@ -589,6 +590,27 @@ export function registerInventoryRoutes(app: Express) {
       .safeParse(req.body?.changes);
     if (!parsed.success) return res.status(400).json({ error: "changes must be [{ sku, price }]" });
     res.json({ results: await amazonReinstate.applyPrices(parsed.data) });
+  });
+
+  // Re-send Amazon offers, optionally with a new Seller Central minimum.
+  app.get("/api/repricer/amazon-offers", requireAdmin, (_req, res) => {
+    res.json(amazonOffers.offerJob());
+  });
+
+  app.post("/api/repricer/amazon-offers", requireAdmin, (req, res) => {
+    const parsed = z
+      .object({
+        skus: z.array(z.string().min(1).max(60)).min(1).max(5000).nullable().default(null),
+        minAllowed: z.number().min(0.99).max(10000).nullable().default(null),
+        dryRun: z.boolean().default(true),
+      })
+      .safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: "Send { skus?, minAllowed?, dryRun }" });
+    try {
+      res.status(202).json(amazonOffers.start(parsed.data));
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
   });
 
   app.get("/api/repricer/listings/:sku/amazon", requireAdmin, async (req, res) => {

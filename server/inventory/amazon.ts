@@ -428,6 +428,18 @@ export async function getListingState(sku: string): Promise<ListingState> {
   };
 }
 
+// Sends a whole offer back to Amazon (price, min/max thresholds, audience...),
+// as read from the listing with any changes made.
+export async function setPurchasableOffer(sku: string, offer: Record<string, unknown>): Promise<void> {
+  const value = { currency: "USD", marketplace_id: marketplaceId(), ...offer };
+  const result = await spRequest<ListingSubmission>("PATCH", listingPath(sku), "offer update", {
+    productType: "PRODUCT",
+    patches: [{ op: "replace", path: "/attributes/purchasable_offer", value: [value] }],
+  });
+  const error = submissionError("didn't accept the offer", result);
+  if (error) throw error;
+}
+
 export interface CompetingOffer {
   sellerId: string | null;
   condition: string; // as Amazon sends it, e.g. "VeryGood" or "very_good"
