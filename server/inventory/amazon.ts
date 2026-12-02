@@ -381,6 +381,16 @@ export async function setOfferPrice(sku: string, price: number): Promise<void> {
   if (error) throw error;
 }
 
+// Everything Amazon holds for one of our listings, as it sends it, for diagnosing
+// why an offer isn't buyable.
+export function getListingRaw(sku: string): Promise<unknown> {
+  const qs = new URLSearchParams({
+    marketplaceIds: marketplaceId(),
+    includedData: "summaries,issues,attributes,offers,fulfillmentAvailability",
+  });
+  return spGet(`/listings/2021-08-01/items/${encodeURIComponent(process.env.AMAZON_SELLER_ID!)}/${encodeURIComponent(sku)}?${qs}`, "listing check");
+}
+
 export interface ListingState {
   statuses: string[]; // e.g. ["DISCOVERABLE"]; "BUYABLE" when it can be bought
   issues: { code: string; message: string; severity: string; categories: string[] }[];

@@ -591,6 +591,14 @@ export function registerInventoryRoutes(app: Express) {
     res.json({ results: await amazonReinstate.applyPrices(parsed.data) });
   });
 
+  app.get("/api/repricer/listings/:sku/amazon", requireAdmin, async (req, res) => {
+    try {
+      res.json(await amazon.getListingRaw(String(req.params.sku)));
+    } catch (e) {
+      res.status(502).json({ error: (e as Error).message });
+    }
+  });
+
   app.get("/api/repricer/listings/:sku/history", requireAdmin, (req, res) => {
     res.json(repricer.listHistory(String(req.params.sku)));
   });
