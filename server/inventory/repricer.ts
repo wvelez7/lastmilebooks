@@ -202,6 +202,29 @@ export async function refreshListings(): Promise<number> {
   return found.length;
 }
 
+// How Amazon's listings report splits up, to explain the repricer's count:
+// it only reprices active books you ship yourself that have stock and a price.
+export async function reportSummary() {
+  const rows = parseFlatFile(await fetchReportOfType("GET_MERCHANT_LISTINGS_ALL_DATA"));
+  const counts: Record<string, number> = {};
+  const add = (k: string) => (counts[k] = (counts[k] ?? 0) + 1);
+  for (const r of rows) {
+    const status = (r.status || "Active").toLowerCase();
+    const fba = r.fulfillmentchannel && r.fulfillmentchannel.toUpperCase() !== "DEFAULT";
+    const qty = Number(r.quantity) || 0;
+    add(`status: ${status}`);
+    add(fba ? "channel: FBA (Amazon ships)" : "channel: you ship");
+    if (status === "active") {
+      if (fba) add("active, FBA (not repriced)");
+      else if (qty <= 0) add("active, you ship, no stock (not repriced)");
+      else if (!(Number(r.price) > 0)) add("active, you ship, no price (not repriced)");
+      else if (!(r.asin1 || r.productid)) add("active, you ship, no ASIN (not repriced)");
+      else add("active, you ship, in stock (repriced)");
+    }
+  }
+  return { total: rows.length, counts };
+}
+
 export function listingsRefreshedAt(): string | null {
   return inventoryStore.getState(LISTINGS_AT_KEY) ?? null;
 }

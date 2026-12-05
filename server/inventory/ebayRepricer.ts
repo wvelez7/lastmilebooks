@@ -81,6 +81,11 @@ export function rivalLabel(r: Rival): string {
   return r.source === "Amazon" ? `${r.fba ? "FBA" : "Seller"} ${cond}` : cond;
 }
 
+// New books are often listed at a $120 placeholder until they're priced, so
+// that price is never used as a starting price and its drop isn't held.
+export const PLACEHOLDER_PRICE = 120;
+export const isPlaceholder = (p: number | null | undefined) => p != null && Math.abs(p - PLACEHOLDER_PRICE) < 0.005;
+
 // Exported for testing.
 export function decidePrice(
   l: Pick<EbayListingRow, "price" | "shipping" | "condition">,
@@ -125,7 +130,7 @@ export function decidePrice(
     status = `Down to min: ${from} is lower`;
   }
   target = Math.max(0.99, round(target));
-  const held = target < l.price * (1 - s.holdPercent / 100);
+  const held = !isPlaceholder(l.price) && target < l.price * (1 - s.holdPercent / 100);
   if (held) status = `Held: ${Math.round((1 - target / l.price) * 100)}% drop needs your OK (${from})`;
   return { ...out, target, held, status };
 }
@@ -257,9 +262,13 @@ async function run(limit?: number): Promise<void> {
       job.checked++;
       const isbn = isbnOf(l);
       const saved = readRepricerRow(l.itemId);
-      // The first price seen is the starting price for the percent min.
-      const basePrice = saved?.basePrice ?? l.price;
-      if (saved?.basePrice == null) saveRepricerRow(l.itemId, { basePrice });
+      // The first price seen is the starting price for the percent min, unless
+      // it's the placeholder: then the first competitive price is (below).
+      let basePrice = saved?.basePrice ?? null;
+      if (basePrice == null && !isPlaceholder(l.price)) {
+        basePrice = l.price;
+        saveRepricerRow(l.itemId, { basePrice });
+      }
       if (!isbn) {
         saveRepricerRow(l.itemId, { status: "No ISBN on the listing", targetPrice: null, held: false, checkedAt: now });
         continue;
@@ -272,6 +281,14 @@ async function run(limit?: number): Promise<void> {
       } catch (e) {
         saveRepricerRow(l.itemId, { status: `Price check failed: ${(e as Error).message}`, targetPrice: null, held: false, checkedAt: now });
         continue;
+      }
+      if (basePrice == null || isPlaceholder(basePrice)) {
+        // What it would be priced at with no min: the first competitive price.
+        const free = decidePrice(l, 0.99, rivals, settings).target;
+        if (free !== null) {
+          basePrice = free;
+          saveRepricerRow(l.itemId, { basePrice });
+        }
       }
       const { min } = effectiveMin({ minPrice: saved?.minPrice ?? null, basePrice, price: l.price }, settings);
       const d = decidePrice(l, min, rivals, settings);

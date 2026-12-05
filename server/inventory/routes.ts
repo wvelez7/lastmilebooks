@@ -614,6 +614,14 @@ export function registerInventoryRoutes(app: Express) {
     }
   });
 
+  app.get("/api/repricer/report-summary", requireAdmin, async (_req, res) => {
+    try {
+      res.json(await repricer.reportSummary());
+    } catch (e) {
+      res.status(502).json({ error: (e as Error).message });
+    }
+  });
+
   app.get("/api/repricer/listings/:sku/amazon", requireAdmin, async (req, res) => {
     try {
       res.json(await amazon.getListingRaw(String(req.params.sku)));
