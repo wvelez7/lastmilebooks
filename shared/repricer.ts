@@ -17,6 +17,8 @@ export const repricerSettingsSchema = z.object({
   minFeedbackPercent: z.number().min(0).max(100), // ignore sellers rated below this; 0 = everyone
   noCompetition: z.enum(["keep", "max"]), // when no one else qualifies
   myShipping: z.number().min(0), // what buyers pay you for shipping, when Amazon doesn't say
+  // Never below the price a book was listed at (a min set by hand still wins).
+  holdListedPrice: z.boolean(),
 });
 
 export type RepricerSettings = z.infer<typeof repricerSettingsSchema>;
@@ -32,6 +34,7 @@ export const DEFAULT_REPRICER_SETTINGS: RepricerSettings = {
   minFeedbackPercent: 0,
   noCompetition: "keep",
   myShipping: 3.99,
+  holdListedPrice: true,
 };
 
 // Best first. Amazon calls like new "mint" in offers and "like_new" in listings.
@@ -67,7 +70,7 @@ export interface PriceChangeTotals {
 
 export const NO_CHANGES: PriceChangeTotals = { changeCount: 0, netChange: 0, lastChangedAt: null };
 
-export type MinMaxSource = "manual" | "new" | "file" | "default";
+export type MinMaxSource = "manual" | "new" | "file" | "default" | "listed";
 
 export interface RepricerListing extends PriceChangeTotals {
   sku: string;
@@ -99,10 +102,26 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 // Set by hand wins; then a new listing stays near its first price; then a
 // min/max from the SmartRepricer file; then the defaults.
+// The $120 placeholder isn't a listed price: those books get their min from
+// the placeholder rule instead.
+const isPlaceholderPrice = (p: number) => Math.abs(p - 120) < 0.005;
+
 export function effectiveMinMax(
   l: Pick<RepricerListing, "minPrice" | "maxPrice" | "minMaxSource" | "openedAt" | "firstPrice">,
   s: RepricerSettings,
   now = Date.now(),
+): { min: number; max: number; source: MinMaxSource } {
+  const r = baseMinMax(l, s, now);
+  if (s.holdListedPrice && r.source !== "manual" && l.firstPrice !== null && !isPlaceholderPrice(l.firstPrice) && l.firstPrice > r.min) {
+    return { min: l.firstPrice, max: Math.max(r.max, l.firstPrice), source: "listed" };
+  }
+  return r;
+}
+
+function baseMinMax(
+  l: Pick<RepricerListing, "minPrice" | "maxPrice" | "minMaxSource" | "openedAt" | "firstPrice">,
+  s: RepricerSettings,
+  now: number,
 ): { min: number; max: number; source: MinMaxSource } {
   if (l.minMaxSource === "manual" && l.minPrice !== null && l.maxPrice !== null) {
     return { min: l.minPrice, max: l.maxPrice, source: "manual" };

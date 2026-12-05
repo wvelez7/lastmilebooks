@@ -118,7 +118,9 @@ function MinEditor({
         <span className="block text-xs text-muted-foreground">
           {current.source === "manual"
             ? "set by hand"
-            : current.source === "percent"
+            : current.source === "listed"
+              ? "your listed price"
+              : current.source === "percent"
               ? `${settings.minPercentBelow}% below ${money(listing.basePrice ?? listing.price)}`
               : "default"}
         </span>
@@ -787,6 +789,10 @@ export default function EbayRepricer() {
                     <div className="flex items-center gap-3">
                       <Switch id="fba" checked={draft.competeWithFba} onCheckedChange={(v) => set("competeWithFba", v)} />
                       <Label htmlFor="fba">Include Amazon FBA sellers</Label>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <Switch id="holdListed" checked={draft.holdListedPrice} onCheckedChange={(v) => set("holdListedPrice", v)} />
+                      <Label htmlFor="holdListed">Never go below the price I listed it at</Label>
                     </div>
                     <div className="flex items-center gap-3">
                       <Switch id="raise" checked={draft.allowRaise} onCheckedChange={(v) => set("allowRaise", v)} />

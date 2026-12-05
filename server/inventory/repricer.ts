@@ -100,7 +100,11 @@ export function decidePrice(
   // Never outside Seller Central's thresholds, or Amazon deactivates the offer.
   const min = round(Math.max(range.min, l.amazonMin ?? 0));
   const max = round(Math.min(range.max, l.amazonMax ?? Infinity));
-  if (min > max) return { ...base, target: null, status: `Min $${min.toFixed(2)} is above max $${max.toFixed(2)}` };
+  if (min > max) return { ...base, target: null, status: `Min ${min.toFixed(2)} is above max ${max.toFixed(2)}` };
+  // Already below the listed price (lowered before that rule): left as it is.
+  if (range.source === "listed" && l.price < min - 0.005) {
+    return { ...base, target: null, status: `Below your listed price $${min.toFixed(2)}: left as it is` };
+  }
 
   const rivals = item.offers
     .filter((o) => !o.mine && (s.competeWithFba || !o.fba))

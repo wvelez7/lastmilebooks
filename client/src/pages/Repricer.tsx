@@ -41,6 +41,7 @@ const SOURCE_LABELS: Record<MinMaxSource, string> = {
   new: "new listing",
   file: "from file",
   default: "default",
+  listed: "your listed price",
 };
 
 function money(n: number | null | undefined): string {
@@ -615,6 +616,10 @@ export default function Repricer() {
                   <div className="flex items-center gap-3">
                     <Switch id="fba" checked={draft.competeWithFba} onCheckedChange={(v) => set("competeWithFba", v)} />
                     <Label htmlFor="fba">Also match FBA sellers</Label>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Switch id="holdListed" checked={draft.holdListedPrice} onCheckedChange={(v) => set("holdListedPrice", v)} />
+                    <Label htmlFor="holdListed">Never go below the price I listed it at</Label>
                   </div>
                   <p className="text-xs text-muted-foreground">
                     Order used for each book's min/max: set by hand here, then the new-listing range, then the SmartRepricer

@@ -23,6 +23,8 @@ export const ebayRepricerSettingsSchema = z.object({
   compareAmazon: z.boolean(),
   competeWithFba: z.boolean(),
   allowRaise: z.boolean(), // move up to the cheapest copy when you're well below it
+  // Never below the price a book was listed at (a min set by hand still wins).
+  holdListedPrice: z.boolean(),
 });
 
 export type EbayRepricerSettings = z.infer<typeof ebayRepricerSettingsSchema>;
@@ -39,6 +41,7 @@ export const DEFAULT_EBAY_REPRICER_SETTINGS: EbayRepricerSettings = {
   compareAmazon: true,
   competeWithFba: true,
   allowRaise: false,
+  holdListedPrice: true,
 };
 
 export const priceChangeSchema = z.object({
@@ -79,8 +82,14 @@ const round = (n: number) => Math.round(n * 100) / 100;
 export function effectiveMin(
   l: { minPrice: number | null; basePrice: number | null; price: number },
   s: EbayRepricerSettings,
-): { min: number; source: "manual" | "percent" | "default" } {
+): { min: number; source: "manual" | "listed" | "percent" | "default" } {
   if (l.minPrice !== null) return { min: l.minPrice, source: "manual" };
+  // The starting price is the listed price, or the matched price for a book
+  // listed at the $120 placeholder.
+  const listed = l.basePrice ?? l.price;
+  if (s.holdListedPrice && Math.abs(listed - 120) >= 0.005 && listed > s.defaultMin) {
+    return { min: round(listed), source: "listed" };
+  }
   if (s.minPercentBelow > 0) {
     const pct = Math.max(0.99, round((l.basePrice ?? l.price) * (1 - s.minPercentBelow / 100)));
     if (pct > s.defaultMin) return { min: pct, source: "percent" };
