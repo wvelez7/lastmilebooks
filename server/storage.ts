@@ -1,5 +1,5 @@
-import { pickupRequests } from "@shared/schema";
-import type { PickupRequest, InsertPickupRequest } from "@shared/schema";
+import { pickupRequests, quickRequests } from "@shared/schema";
+import type { PickupRequest, InsertPickupRequest, QuickRequest, InsertQuickRequest } from "@shared/schema";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
 import { and, desc, eq, gte, isNotNull, isNull } from "drizzle-orm";
@@ -21,6 +21,17 @@ sqlite.exec(`
     number_of_boxes TEXT NOT NULL,
     preferred_date TEXT NOT NULL,
     notes TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    email_status TEXT NOT NULL DEFAULT 'pending'
+  );
+
+  CREATE TABLE IF NOT EXISTS quick_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    full_name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    city TEXT NOT NULL,
+    number_of_boxes TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     email_status TEXT NOT NULL DEFAULT 'pending'
   );
@@ -228,6 +239,9 @@ export interface IStorage {
   listUpcomingPickupsOnCalendar(today: string): Promise<PickupRequest[]>;
   setCalendarEventId(id: number, eventId: string): Promise<void>;
   listPickupsOnDate(date: string): Promise<PickupRequest[]>;
+  createQuickRequest(req: InsertQuickRequest): Promise<QuickRequest>;
+  listQuickRequests(): Promise<QuickRequest[]>;
+  markQuickRequestEmailStatus(id: number, status: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -284,6 +298,15 @@ export class DatabaseStorage implements IStorage {
       .set({ calendarEventId: eventId })
       .where(eq(pickupRequests.id, id))
       .run();
+  }
+  async createQuickRequest(req: InsertQuickRequest): Promise<QuickRequest> {
+    return db.insert(quickRequests).values(req).returning().get();
+  }
+  async listQuickRequests(): Promise<QuickRequest[]> {
+    return db.select().from(quickRequests).orderBy(desc(quickRequests.createdAt)).all();
+  }
+  async markQuickRequestEmailStatus(id: number, status: string): Promise<void> {
+    db.update(quickRequests).set({ emailStatus: status }).where(eq(quickRequests.id, id)).run();
   }
 }
 

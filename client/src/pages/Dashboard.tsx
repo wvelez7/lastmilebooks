@@ -111,6 +111,7 @@ interface Summary {
     newThisWeek: number;
     total: number;
     calendarOn: boolean;
+    callBacks: { id: number; name: string; city: string; boxes: string; createdAt: string; emailFailed: boolean }[];
   };
 }
 
@@ -616,6 +617,33 @@ function PickupList({ p }: { p: Summary["pickups"] }) {
           <p className="mt-2 text-xs text-muted-foreground">
             Showing the next {p.upcoming.length} of {p.upcomingCount}.
           </p>
+        )}
+        {p.callBacks.length > 0 && (
+          <div className="mt-4">
+            <h3 className="text-sm font-medium">Call-back requests (ad page, last 14 days)</h3>
+            <p className="text-xs text-muted-foreground">Phone numbers are in the team email. Call to book the address and day.</p>
+            <ul className="divide-y">
+              {p.callBacks.map((q) => (
+                <li key={q.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm">
+                  <div className="min-w-0">
+                    <span className="font-medium">{q.city}</span>
+                    <span className="text-muted-foreground"> · {q.name}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+                    <span className="tabular-nums">{q.boxes} boxes</span>
+                    <span>
+                      {new Date(q.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                    </span>
+                    {q.emailFailed && (
+                      <Badge variant="destructive" className="font-normal">
+                        Email didn't send
+                      </Badge>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </CardContent>
     </Card>

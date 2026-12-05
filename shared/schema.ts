@@ -61,6 +61,33 @@ export const insertPickupRequestSchema = createInsertSchema(pickupRequests, {
 export type InsertPickupRequest = z.infer<typeof insertPickupRequestSchema>;
 export type PickupRequest = typeof pickupRequests.$inferSelect;
 
+// Short "call me back" request from the ad landing page: just enough to phone
+// the donor and book the street address and day by phone.
+export const quickRequests = sqliteTable("quick_requests", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  fullName: text("full_name").notNull(),
+  phone: text("phone").notNull(),
+  city: text("city").notNull(),
+  numberOfBoxes: text("number_of_boxes").notNull(),
+  source: text("source").notNull().default(""),
+  createdAt: text("created_at")
+    .notNull()
+    .$defaultFn(() => new Date().toISOString()),
+  emailStatus: text("email_status").notNull().default("pending"),
+});
+
+export const insertQuickRequestSchema = createInsertSchema(quickRequests, {
+  fullName: (s) => s.trim().min(2, "Please enter your name").max(100),
+  phone: (s) =>
+    s.trim().max(30).refine((v) => v.replace(/\D/g, "").length >= 10, "Please enter a phone number we can call"),
+  city: (s) => s.trim().min(2, "Please enter your city").max(60),
+  numberOfBoxes: (s) => s.trim().min(1, "About how many boxes?").max(30),
+  source: (s) => s.trim().max(60).optional(),
+}).omit({ id: true, createdAt: true, emailStatus: true });
+
+export type InsertQuickRequest = z.infer<typeof insertQuickRequestSchema>;
+export type QuickRequest = typeof quickRequests.$inferSelect;
+
 // ---------------------------------------------------------------------------
 // Cross-marketplace inventory sync (Whatnot, eBay and Amazon).
 // One row per book. The SKU must match the Whatnot variant SKU and the eBay

@@ -240,7 +240,35 @@ export async function dashboardSummary() {
     newThisWeek: allPickups.filter((p) => p.createdAt >= weekAgo).length,
     total: allPickups.length,
     calendarOn: calendarConfigured(),
+    // Short call-back requests from the ad page, last 14 days. The phone
+    // number is in the team email, not here.
+    callBacks: (await storage.listQuickRequests())
+      .filter((q) => q.createdAt >= new Date(now - 14 * DAY).toISOString())
+      .map((q) => ({
+        id: q.id,
+        name: firstName(q.fullName),
+        city: q.city,
+        boxes: q.numberOfBoxes,
+        createdAt: q.createdAt,
+        emailFailed: !q.emailStatus.startsWith("sent") && q.emailStatus !== "pending",
+      })),
   };
+  const newCallBacks = pickups.callBacks.filter((q) => q.createdAt >= weekAgo).length;
+  if (newCallBacks) {
+    attention.push({
+      tone: "warn",
+      text: `${newCallBacks} call-back request${newCallBacks > 1 ? "s" : ""} from the ad page this week`,
+      href: "#pickups",
+    });
+  }
+  const failedCallBacks = pickups.callBacks.filter((q) => q.emailFailed).length;
+  if (failedCallBacks) {
+    attention.push({
+      tone: "problem",
+      text: `${failedCallBacks} call-back email${failedCallBacks > 1 ? "s" : ""} didn't send; see /api/quick-requests`,
+      href: "#pickups",
+    });
+  }
   const nextDate = upcoming[0]?.preferredDate;
   if (nextDate) {
     const n = upcoming.filter((p) => p.preferredDate === nextDate).length;

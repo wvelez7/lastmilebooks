@@ -87,7 +87,23 @@ footer.site .row{display:flex;flex-wrap:wrap;gap:2rem;justify-content:space-betw
 .related{background:#f5ede0}
 .related a{display:block;padding:1rem 1.25rem;background:#fff;border-radius:10px;border:1px solid #e8e1d5;color:#1a1614;font-weight:600;transition:transform .1s}
 .related a:hover{transform:translateY(-2px);text-decoration:none;border-color:#8b5a2b}
-.related a span{display:block;font-weight:400;font-size:.85rem;color:#6b6157;margin-top:.25rem}</style>
+.related a span{display:block;font-weight:400;font-size:.85rem;color:#6b6157;margin-top:.25rem}
+.quick{background:#fff;border:1px solid #e8e1d5;border-radius:14px;padding:1.25rem 1.25rem 1rem;margin:0 0 1.25rem;max-width:620px;box-shadow:0 6px 20px rgba(26,22,20,.06)}
+.quick[hidden]{display:none}
+.quick h2{font-size:1.5rem;margin:0 0 .25rem}
+.quick-sub{font-size:.95rem;margin:0 0 1rem}
+.quick-grid{display:grid;grid-template-columns:1fr;gap:.75rem}
+@media(min-width:560px){.quick-grid{grid-template-columns:1fr 1fr}}
+.quick label{display:flex;flex-direction:column;gap:.3rem;font-size:.85rem;font-weight:600;color:#3a3228}
+.quick input,.quick select{font:inherit;font-size:1rem;font-weight:400;padding:.65rem .75rem;border:1px solid #d6cdbd;border-radius:8px;background:#fdfbf7;color:#1a1614;width:100%}
+.quick input:focus,.quick select:focus{outline:2px solid #8b5a2b;outline-offset:1px}
+.quick-hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.quick-btn{width:100%;margin-top:1rem;padding:.85rem 1.4rem;font-size:1rem}
+.quick-btn[disabled]{opacity:.6;cursor:wait}
+.quick-err{color:#a12d1f;font-size:.9rem;margin:.75rem 0 0}
+.quick-err[hidden]{display:none}
+.quick-alt{font-size:.85rem;margin:.75rem 0 0;text-align:center}
+.quick-done p{margin:0}</style>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -126,7 +142,7 @@ footer.site .row{display:flex;flex-wrap:wrap;gap:2rem;justify-content:space-betw
       <a href="/partners.html">Partners</a>
       <a href="/faq.html">FAQ</a>
       <a href="/blog/">Blog</a>
-      <a href="/?service=full&amp;scrollTo=schedule" class="btn btn-primary" style="padding:.55rem 1.1rem">Schedule pickup</a>
+      <a href="#quick" class="btn btn-primary" style="padding:.55rem 1.1rem">Schedule pickup</a>
     </nav>
   </div>
 </header>
@@ -138,8 +154,35 @@ footer.site .row{display:flex;flex-wrap:wrap;gap:2rem;justify-content:space-betw
     <div class="answer-lead">
       <strong>Shelves, closets or a garage full of books in Menifee or Murrieta?</strong> We bring the boxes, pack everything right where it sits, and carry it out. You don't lift a thing, and it costs you nothing.
     </div>
-    <div class="cta-row">
-      <a class="btn btn-primary" href="/?service=full&amp;scrollTo=schedule">Schedule a free pickup</a>
+    <form class="quick" id="quick" novalidate>
+      <h2>Get a free pickup</h2>
+      <p class="quick-sub">Leave your number and we'll call or text to set a day. Takes 20 seconds.</p>
+      <div class="quick-grid">
+        <label>Name<input name="fullName" autocomplete="name" required maxlength="100"></label>
+        <label>Phone<input name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="30"></label>
+        <label>City
+          <select name="city" required>
+            <option value="">Choose…</option>
+            <option>Menifee</option><option>Murrieta</option><option>Temecula</option>
+            <option>Wildomar</option><option>Lake Elsinore</option><option>French Valley</option>
+            <option>Winchester</option><option>Other</option>
+          </select>
+        </label>
+        <label>About how many boxes?
+          <select name="numberOfBoxes" required>
+            <option value="">Choose…</option>
+            <option>1–2</option><option>3–5</option><option>6–10</option><option>10+</option><option>Not sure</option>
+          </select>
+        </label>
+      </div>
+      <input name="website" class="quick-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <p class="quick-err" id="quick-err" role="alert" hidden></p>
+      <button class="btn btn-primary quick-btn" type="submit">Request my free pickup</button>
+      <p class="quick-alt">Prefer to pick a date yourself? <a href="/?service=full&amp;scrollTo=schedule">Use the full form</a></p>
+    </form>
+    <div class="quick quick-done" id="quick-done" hidden>
+      <h2>Thanks! We got it.</h2>
+      <p>We'll call or text you within one business day to set up your free pickup. Pickups are on Tuesdays and Wednesdays.</p>
     </div>
     <p class="meta">Pickups every Tuesday and Wednesday · One-box minimum, no maximum · Written pickup confirmation</p>
     <img class="hero-photo" src="/estate-garage.jpg" width="1080" height="800" alt="A garage floor covered in stacks, crates and boxes of books waiting to be hauled away">
@@ -167,7 +210,7 @@ footer.site .row{display:flex;flex-wrap:wrap;gap:2rem;justify-content:space-betw
           <li>Handling a parent's or grandparent's library</li>
           <li>Readers and collectors ready to let go</li>
         </ul>
-        <p style="margin-top:1rem"><a class="btn btn-primary" href="/?service=full&amp;scrollTo=schedule">Book a free pickup</a></p>
+        <p style="margin-top:1rem"><a class="btn btn-primary" href="#quick">Book a free pickup</a></p>
       </div>
     </div>
   </div>
@@ -199,7 +242,7 @@ footer.site .row{display:flex;flex-wrap:wrap;gap:2rem;justify-content:space-betw
     <h2>Ready for your room back?</h2>
     <p>Free pickup, packing and hauling in Menifee and Murrieta.</p>
     <div style="margin-top:1.25rem;display:flex;gap:.75rem;justify-content:center;flex-wrap:wrap">
-      <a class="btn btn-primary" href="/?service=full&amp;scrollTo=schedule">Schedule a free pickup</a>
+      <a class="btn btn-primary" href="#quick">Request a free pickup</a>
     </div>
   </div>
 </section>
@@ -241,5 +284,42 @@ footer.site .row{display:flex;flex-wrap:wrap;gap:2rem;justify-content:space-betw
     </div>
   </div>
 </footer>
+<script>
+(function () {
+  var form = document.getElementById("quick");
+  var err = document.getElementById("quick-err");
+  var done = document.getElementById("quick-done");
+  var btn = form.querySelector("button");
+  var params = new URLSearchParams(location.search);
+  var source = (params.get("utm_source") || (params.get("fbclid") ? "facebook" : params.get("gclid") ? "google" : "") || "ad page").slice(0, 60);
+  function fail(msg) { err.textContent = msg; err.hidden = false; btn.disabled = false; btn.textContent = "Request my free pickup"; }
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    err.hidden = true;
+    var d = Object.fromEntries(new FormData(form));
+    if ((d.fullName || "").trim().length < 2) return fail("Please enter your name.");
+    if ((d.phone || "").replace(/\D/g, "").length < 10) return fail("Please enter a phone number we can call or text.");
+    if (!d.city) return fail("Please choose your city.");
+    if (!d.numberOfBoxes) return fail("About how many boxes? A guess is fine.");
+    d.source = source;
+    btn.disabled = true; btn.textContent = "Sending…";
+    fetch("/api/quick-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) })
+      .then(function (r) {
+        if (r.status === 201) {
+          form.hidden = true; done.hidden = false;
+          done.scrollIntoView({ behavior: "smooth", block: "center" });
+          if (window.lmbTrackLead) window.lmbTrackLead();
+          return;
+        }
+        if (r.status === 429) return fail("We already have your request. We'll be in touch soon.");
+        return r.json().then(function (j) {
+          var first = j && j.details && Object.values(j.details)[0];
+          fail((first && first[0]) || "Something went wrong. Please try again.");
+        }, function () { fail("Something went wrong. Please try again."); });
+      })
+      .catch(function () { fail("Couldn't send. Check your connection and try again."); });
+  });
+})();
+</script>
 </body>
 </html>
