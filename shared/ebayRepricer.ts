@@ -8,7 +8,7 @@ import type { PriceChangeTotals } from "./repricer";
 
 export const ebayRepricerSettingsSchema = z.object({
   enabled: z.boolean(), // on: changes prices on eBay by itself after each check
-  intervalHours: z.number().min(1, "Check at most once an hour").max(72),
+  intervalHours: z.number().min(4, "Checks must be at least 4 hours apart").max(72),
   // Your listings use calculated shipping, so eBay doesn't say what buyers pay.
   shippingEstimate: z.number().min(0).max(50),
   defaultMin: z.number().min(0.99, "The lowest eBay price is $0.99"),

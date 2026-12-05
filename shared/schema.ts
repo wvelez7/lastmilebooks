@@ -338,7 +338,6 @@ export const ebayRepricer = sqliteTable("ebay_repricer", {
   itemId: text("item_id").primaryKey(),
   minPrice: real("min_price"),
   basePrice: real("base_price"), // listed price, or the last one set by hand
-  searchedAt: text("searched_at"), // when eBay was last searched for this book
   ebayPrice: real("ebay_price"),
   ebayLabel: text("ebay_label"),
   ebayUrl: text("ebay_url"),

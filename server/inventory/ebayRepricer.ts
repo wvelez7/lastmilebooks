@@ -139,9 +139,6 @@ export function decidePrice(
 // or better condition, up or down, or priced at $144.77 when there's none;
 // its min then goes 20% under that price.
 export const NO_COMPETITION_PRICE = 144.77;
-// eBay searches per run: 180 an hour stays under eBay's 5,000 a day with
-// room left for the scanner.
-export const EBAY_SEARCHES_PER_RUN = 180;
 export const PLACEHOLDER_MIN_SHARE = 0.8;
 
 // Exported for testing. target is the new price; minPrice the book's new min.
@@ -262,17 +259,6 @@ async function run(limit?: number): Promise<void> {
     const ours = new Set(all.map((l) => l.itemId));
     const rows = all.filter((l) => l.quantity > 0).slice(0, limit ?? Infinity);
     const isbnOf = (l: EbayListingRow) => l.isbn ?? toIsbn13(l.sku ?? "");
-    // eBay allows about 5,000 searches a day, so each run searches eBay only
-    // for the books searched longest ago and reuses the last eBay price for
-    // the rest; Amazon prices are fresh for every book on every run.
-    const searchedAt = new Map(db.select().from(ebayRepricer).all().map((r) => [r.itemId, r.searchedAt]));
-    const toSearch = new Set(
-      rows
-        .filter((l) => isbnOf(l))
-        .sort((a, b) => (searchedAt.get(a.itemId) ?? "").localeCompare(searchedAt.get(b.itemId) ?? ""))
-        .slice(0, EBAY_SEARCHES_PER_RUN)
-        .map((l) => l.itemId),
-    );
 
     // Amazon first: 20 books a call, used and new asked for separately.
     const amazonOffers = new Map<string, ItemOffers>();
@@ -318,16 +304,7 @@ async function run(limit?: number): Promise<void> {
       try {
         const asin = isbn10(isbn);
         const isNew = ebayCondition(l.condition) === "new";
-        const fromAmazon = amazonRivals(asin ? amazonOffers.get(`${isNew}:${asin}`) : undefined, settings, ownAmazon);
-        if (toSearch.has(l.itemId)) {
-          rivals = [...(await ebayRivals(isbn, ours)), ...fromAmazon];
-          saveRepricerRow(l.itemId, { searchedAt: now });
-        } else {
-          // The cheapest eBay copy found last time, as one rival in our condition.
-          rivals = saved?.ebayPrice != null
-            ? [{ source: "eBay", price: saved.ebayPrice, shipping: 0, condition: ebayCondition(l.condition), url: saved.ebayUrl }, ...fromAmazon]
-            : fromAmazon;
-        }
+        rivals = [...(await ebayRivals(isbn, ours)), ...amazonRivals(asin ? amazonOffers.get(`${isNew}:${asin}`) : undefined, settings, ownAmazon)];
       } catch (e) {
         saveRepricerRow(l.itemId, { status: `Price check failed: ${(e as Error).message}`, targetPrice: null, held: false, checkedAt: now });
         continue;
@@ -351,9 +328,9 @@ async function run(limit?: number): Promise<void> {
         d = decidePrice(l, min, rivals, settings);
       }
       const patch: Partial<EbayRepricerRow> = {
-        ...(toSearch.has(l.itemId)
-          ? { ebayPrice: d.ebay ? landed(d.ebay) : null, ebayLabel: d.ebay ? rivalLabel(d.ebay) : null, ebayUrl: d.ebay?.url ?? null }
-          : {}),
+        ebayPrice: d.ebay ? landed(d.ebay) : null,
+        ebayLabel: d.ebay ? rivalLabel(d.ebay) : null,
+        ebayUrl: d.ebay?.url ?? null,
         amazonPrice: d.amazon ? landed(d.amazon) : null,
         amazonLabel: d.amazon ? rivalLabel(d.amazon) : null,
         competitorPrice: d.competitorPrice,
