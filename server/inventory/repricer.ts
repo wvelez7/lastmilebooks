@@ -366,7 +366,8 @@ async function run(): Promise<void> {
       };
       if (d.target !== null && Math.abs(d.target - row.price) >= 0.01) {
         job.changed++;
-        if (settings.enabled) {
+        // Read live, so switching off stops a run that is already going.
+        if (getSettings().enabled) {
           let error: string | null = null;
           try {
             await amazon.setOfferPrice(row.sku, d.target);

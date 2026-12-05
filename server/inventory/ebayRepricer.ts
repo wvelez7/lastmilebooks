@@ -342,7 +342,8 @@ async function run(limit?: number): Promise<void> {
       if (d.held) job.held++;
       else if (d.target !== null) {
         job.changed++;
-        if (settings.enabled) {
+        // Read live, so switching off stops a run that is already going.
+        if (getSettings().enabled) {
           const [result] = await applyPrices([{ itemId: l.itemId, price: d.target }], d.status);
           if (!result.ok) job.failed++;
           else Object.assign(patch, { targetPrice: null, status: `Changed: ${d.status}`, changedAt: now });
