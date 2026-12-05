@@ -346,11 +346,34 @@ async function run(): Promise<void> {
 }
 
 // Every few minutes, run if switched on and the last run is old enough.
+// While switched off, the list of books is still refreshed every hour, so new
+// listings show up without a run.
+const LISTINGS_EVERY_MS = 60 * 60_000;
+let refreshingListings = false;
+
+async function refreshListingsIfStale(): Promise<void> {
+  const at = listingsRefreshedAt();
+  if (refreshingListings || job.running || (at && Date.now() - new Date(at).getTime() < LISTINGS_EVERY_MS)) return;
+  refreshingListings = true;
+  try {
+    await refreshListings();
+  } catch (e) {
+    inventoryStore.log("warn", `Amazon listings refresh failed: ${(e as Error).message}`);
+  } finally {
+    refreshingListings = false;
+  }
+}
+
 export function startRepricer(): void {
   if (!amazon.amazonListingConfigured()) return;
+  setTimeout(() => void refreshListingsIfStale(), 60_000);
   setInterval(() => {
     const s = getSettings();
-    if (!s.enabled || job.running) return;
+    if (!s.enabled) {
+      void refreshListingsIfStale();
+      return;
+    }
+    if (job.running) return;
     const last = inventoryStore.getState(LAST_RUN_KEY);
     if (last && Date.now() - new Date(last).getTime() < s.intervalHours * 3_600_000) return;
     void run();

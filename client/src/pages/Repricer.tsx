@@ -160,6 +160,7 @@ export default function Repricer() {
   const [job, setJob] = useState<RepricerJob | null>(null);
   const [listings, setListings] = useState<RepricerListing[]>([]);
   const [changes, setChanges] = useState<RepricerChange[]>([]);
+  const [listingsAt, setListingsAt] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterKey>("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortKey>("title");
@@ -199,6 +200,7 @@ export default function Repricer() {
       setDraft((d) => d ?? data.settings);
       setJob(data.job);
       setListings(data.listings);
+      setListingsAt(data.listingsAt ?? null);
       setChanges(data.changes);
     } catch (e) {
       toast({ title: "Couldn't load the repricer", description: (e as Error).message, variant: "destructive" });
@@ -398,7 +400,15 @@ export default function Repricer() {
         )}
 
         <div className="grid gap-3 grid-cols-2 md:grid-cols-5">
-          <Stat label="Books" value={String(listings.length)} hint="you ship yourself, for sale" />
+          <Stat
+            label="Books"
+            value={String(listings.length)}
+            hint={
+              listingsAt
+                ? `for sale, from Amazon ${formatDistanceToNow(new Date(listingsAt), { addSuffix: true })}`
+                : "you ship yourself, for sale"
+            }
+          />
           <Stat label={on ? "Changing next" : "Would change"} value={String(counts.change)} />
           <Stat label="Held at min" value={String(counts.atMin)} hint="a seller is below your min" />
           <Stat label="No competition" value={String(counts.none)} />

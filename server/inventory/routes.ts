@@ -545,6 +545,7 @@ export function registerInventoryRoutes(app: Express) {
       configured: amazon.amazonListingConfigured(),
       settings: repricer.getSettings(),
       job: repricer.repricerJob(),
+      listingsAt: repricer.listingsRefreshedAt(),
       listings: repricer.listListings(),
       changes: repricer.listChanges(),
     });
