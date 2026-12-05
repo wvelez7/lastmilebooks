@@ -135,6 +135,33 @@ export function decidePrice(
   return { ...out, target, held, status };
 }
 
+// A book at the $120 placeholder is matched to the cheapest copy in the same
+// or better condition, up or down, or priced at $144.77 when there's none;
+// its min then goes 20% under that price.
+export const NO_COMPETITION_PRICE = 144.77;
+export const PLACEHOLDER_MIN_SHARE = 0.8;
+
+// Exported for testing. target is the new price; minPrice the book's new min.
+export function placeholderDecision(
+  l: Pick<EbayListingRow, "price" | "shipping" | "condition">,
+  rivals: Rival[],
+  s: EbayRepricerSettings,
+): Decision & { newPrice: number; minPrice: number } {
+  const d = decidePrice(l, 0.99, rivals, { ...s, allowRaise: true, holdPercent: 100 });
+  const none = d.competitorPrice === null;
+  const newPrice = none ? NO_COMPETITION_PRICE : (d.target ?? l.price);
+  const minPrice = round(newPrice * PLACEHOLDER_MIN_SHARE);
+  const why = none ? "no other copies" : d.status.replace(/^(Raising to|Matching|Pricing|Already the lowest)s*/, "").trim() || "matched";
+  return {
+    ...d,
+    target: Math.abs(newPrice - l.price) >= 0.01 ? newPrice : null,
+    held: false,
+    status: `From $120 placeholder: ${newPrice.toFixed(2)} (${why}), min ${minPrice.toFixed(2)}`,
+    newPrice,
+    minPrice,
+  };
+}
+
 // ---- Competitors ---------------------------------------------------------
 
 // Amazon's ASIN for a printed book is its ISBN-10.
@@ -282,16 +309,24 @@ async function run(limit?: number): Promise<void> {
         saveRepricerRow(l.itemId, { status: `Price check failed: ${(e as Error).message}`, targetPrice: null, held: false, checkedAt: now });
         continue;
       }
-      if (basePrice == null || isPlaceholder(basePrice)) {
-        // What it would be priced at with no min: the first competitive price.
-        const free = decidePrice(l, 0.99, rivals, settings).target;
-        if (free !== null) {
-          basePrice = free;
-          saveRepricerRow(l.itemId, { basePrice });
+      let d: Decision;
+      if (isPlaceholder(l.price)) {
+        const p = placeholderDecision(l, rivals, settings);
+        // The matched price is the starting price, and the min is set by hand.
+        saveRepricerRow(l.itemId, { basePrice: p.newPrice, minPrice: p.minPrice });
+        d = p;
+      } else {
+        if (basePrice == null || isPlaceholder(basePrice)) {
+          // What it would be priced at with no min: the first competitive price.
+          const free = decidePrice(l, 0.99, rivals, settings).target;
+          if (free !== null) {
+            basePrice = free;
+            saveRepricerRow(l.itemId, { basePrice });
+          }
         }
+        const { min } = effectiveMin({ minPrice: saved?.minPrice ?? null, basePrice, price: l.price }, settings);
+        d = decidePrice(l, min, rivals, settings);
       }
-      const { min } = effectiveMin({ minPrice: saved?.minPrice ?? null, basePrice, price: l.price }, settings);
-      const d = decidePrice(l, min, rivals, settings);
       const patch: Partial<EbayRepricerRow> = {
         ebayPrice: d.ebay ? landed(d.ebay) : null,
         ebayLabel: d.ebay ? rivalLabel(d.ebay) : null,

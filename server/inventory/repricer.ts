@@ -136,6 +136,35 @@ export function decidePrice(
   };
 }
 
+// A book at the $120 placeholder is matched to the cheapest seller in the same
+// or better condition, up or down, or priced at $144.77 when there's none;
+// its min then goes 20% under that price. Seller Central's min/max still apply.
+export const PLACEHOLDER_PRICE = 120;
+export const NO_COMPETITION_PRICE = 144.77;
+export const isPlaceholder = (p: number) => Math.abs(p - PLACEHOLDER_PRICE) < 0.005;
+
+// Exported for testing. null when the book can't be priced (failed check, other condition).
+export function placeholderDecision(
+  l: Pick<RepricerListing, "condition" | "price" | "openedAt" | "firstPrice"> & Partial<Pick<RepricerListing, "amazonMin" | "amazonMax">>,
+  item: ItemOffers,
+  s: RepricerSettings,
+): (Decision & { newPrice: number; minPrice: number; maxPrice: number }) | null {
+  if (item.error || !normalizeCondition(l.condition)) return null;
+  const free = decidePrice({ ...l, minPrice: 0.99, maxPrice: 100_000, minMaxSource: "manual" }, item, { ...s, noCompetition: "keep" });
+  const none = free.competitorPrice === null;
+  const clamp = (p: number) => round(Math.min(l.amazonMax ?? Infinity, Math.max(l.amazonMin ?? 0, p)));
+  const newPrice = none ? clamp(NO_COMPETITION_PRICE) : (free.target ?? l.price);
+  const minPrice = round(newPrice * 0.8);
+  return {
+    ...free,
+    target: Math.abs(newPrice - l.price) >= 0.01 ? newPrice : null,
+    status: `From $120 placeholder: ${newPrice.toFixed(2)} (${none ? "no other sellers" : `matches ${free.competitorLabel}`}), min ${minPrice.toFixed(2)}`,
+    newPrice,
+    minPrice,
+    maxPrice: Math.max(s.defaultMax, newPrice),
+  };
+}
+
 // ---- Listings from Amazon's report ---------------------------------------
 
 // item-condition in the listings report.
@@ -309,9 +338,20 @@ async function run(): Promise<void> {
     const now = new Date().toISOString();
     for (const row of rows) {
       const item = offers.get(`${row.condition === "new"}:${row.asin}`) ?? { asin: row.asin, offers: [], buyBox: null, error: null };
-      const d: Decision = unread.has(row.sku)
-        ? { ...decidePrice({ ...row, minMaxSource: row.minMaxSource as RepricerListing["minMaxSource"] }, item, settings), target: null, status: "Couldn't read Amazon's min/max: left alone" }
-        : decidePrice({ ...row, minMaxSource: row.minMaxSource as RepricerListing["minMaxSource"] }, item, settings);
+      let d: Decision;
+      const placeholder = unread.has(row.sku) || !isPlaceholder(row.price) ? null : placeholderDecision(row, item, settings);
+      if (placeholder) {
+        // The min is set by hand to 20% under the matched price.
+        db.update(repricerListings)
+          .set({ minPrice: placeholder.minPrice, maxPrice: placeholder.maxPrice, minMaxSource: "manual" })
+          .where(eq(repricerListings.sku, row.sku))
+          .run();
+        d = placeholder;
+      } else {
+        d = unread.has(row.sku)
+          ? { ...decidePrice({ ...row, minMaxSource: row.minMaxSource as RepricerListing["minMaxSource"] }, item, settings), target: null, status: "Couldn't read Amazon's min/max: left alone" }
+          : decidePrice({ ...row, minMaxSource: row.minMaxSource as RepricerListing["minMaxSource"] }, item, settings);
+      }
       job.checked++;
       const patch: Partial<RepricerListingRow> = {
         competitorPrice: d.competitorPrice,
