@@ -451,7 +451,7 @@ export default function EbayRepricer() {
               <div className="font-medium">{on ? "Automatic: changing prices on eBay" : "Off: checks show what it would do"}</div>
               <div className="text-muted-foreground">
                 {on
-                  ? `Checks every listing every ${settings!.intervalHours} hours and changes prices by itself. Drops over ${settings!.holdPercent}% wait for you.`
+                  ? `Checks every listing every ${settings!.intervalHours === 1 ? "hour" : `${settings!.intervalHours} hours`} and changes prices by itself. Drops over ${settings!.holdPercent}% wait for you.`
                   : "You can still change prices from the table below. Switch on to let it change them by itself."}
               </div>
             </div>
@@ -778,7 +778,7 @@ export default function EbayRepricer() {
                       step="1"
                       value={draft.intervalHours}
                       onChange={(n) => set("intervalHours", n)}
-                      hint="when switched on; at least 4"
+                      hint="when switched on; at least 1. Each run re-searches eBay for 180 books"
                     />
                   </div>
                   <div className="space-y-3">

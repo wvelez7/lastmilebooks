@@ -226,6 +226,7 @@ addColumn("pickup_requests", "photo", "TEXT");
 addColumn("pickup_requests", "calendar_event_id", "TEXT");
 addColumn("pickup_requests", "full_service", "INTEGER NOT NULL DEFAULT 0");
 addColumn("ebay_repricer", "base_price", "REAL");
+addColumn("ebay_repricer", "searched_at", "TEXT");
 addColumn("repricer_listings", "amazon_min", "REAL");
 addColumn("repricer_listings", "amazon_max", "REAL");
 
