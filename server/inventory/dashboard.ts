@@ -91,6 +91,7 @@ function pickupSummary(r: PickupRequest) {
     date: r.preferredDate,
     boxes: r.numberOfBoxes,
     fullService: r.fullService,
+    customDate: r.customDate,
     createdAt: r.createdAt,
     emailFailed: !r.emailStatus.startsWith("sent") && r.emailStatus !== "pending",
     onCalendar: Boolean(r.calendarEventId),

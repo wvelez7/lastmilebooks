@@ -17,6 +17,9 @@ export const pickupRequests = sqliteTable("pickup_requests", {
   // Donor asked us to box the books and carry them out (free), instead of
   // setting boxes out for us.
   fullService: integer("full_service", { mode: "boolean" }).notNull().default(false),
+  // None of the offered Tuesday/Wednesday dates worked, so the donor typed in
+  // their own date. It still needs confirming with them.
+  customDate: integer("custom_date", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at")
     .notNull()
     .$defaultFn(() => new Date().toISOString()),
@@ -27,8 +30,15 @@ export const pickupRequests = sqliteTable("pickup_requests", {
 // Pickups run on Tuesdays (2) and Wednesdays (3) only.
 export const PICKUP_WEEKDAYS = [2, 3];
 
-export function isPickupDay(value: string): boolean {
+// A real calendar date written as YYYY-MM-DD.
+export function isIsoDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+export function isPickupDay(value: string): boolean {
+  if (!isIsoDate(value)) return false;
   const day = new Date(`${value}T00:00:00Z`).getUTCDay();
   return PICKUP_WEEKDAYS.includes(day);
 }
@@ -47,16 +57,21 @@ export const insertPickupRequestSchema = createInsertSchema(pickupRequests, {
   city: (s) => s.min(2, "Please enter a city"),
   numberOfBoxes: (s) => s.min(1, "How many boxes?"),
   preferredDate: (s) =>
-    s
-      .min(1, "Pick a preferred date")
-      .refine(isPickupDay, "Pickups are only available on Tuesdays and Wednesdays"),
+    s.min(1, "Pick a preferred date").refine(isIsoDate, "Please enter a valid date"),
   photo: (s) =>
     s
       .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Please upload a JPG or PNG photo")
       .max(MAX_PICKUP_PHOTO_CHARS, "That photo is too large")
       .nullable()
       .optional(),
-}).omit({ id: true, createdAt: true, emailStatus: true, calendarEventId: true });
+})
+  .omit({ id: true, createdAt: true, emailStatus: true, calendarEventId: true })
+  // A date picked from the list must be a Tuesday or Wednesday; a date the
+  // donor typed in themselves can be any day.
+  .refine((r) => r.customDate || !r.preferredDate || isPickupDay(r.preferredDate), {
+    message: "Pickups are only available on Tuesdays and Wednesdays",
+    path: ["preferredDate"],
+  });
 
 export type InsertPickupRequest = z.infer<typeof insertPickupRequestSchema>;
 export type PickupRequest = typeof pickupRequests.$inferSelect;

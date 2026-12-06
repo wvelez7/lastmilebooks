@@ -118,7 +118,7 @@ function renderOwnerText(r: PickupRequest): string {
     `City:     ${r.city}`,
     `Boxes:    ${r.numberOfBoxes}`,
     `Service:  ${serviceLabel(r)}`,
-    `Date:     ${r.preferredDate}`,
+    `Date:     ${ownerDateLabel(r)}`,
     `Notes:    ${r.notes || "(none)"}`,
     `Photo:    ${r.photo ? "attached" : "(none)"}`,
     ``,
@@ -145,7 +145,7 @@ function renderOwnerHtml(r: PickupRequest): string {
           ${row("City", r.city)}
           ${row("Boxes", r.numberOfBoxes)}
           ${row("Service", serviceLabel(r))}
-          ${row("Preferred date", r.preferredDate)}
+          ${row("Preferred date", ownerDateLabel(r))}
           ${row("Notes", r.notes || "(none)")}
           ${row("Photo", r.photo ? "Attached to this email" : "(none)")}
         </table>
@@ -168,7 +168,7 @@ function renderCustomerText(r: PickupRequest): string {
     `  City:           ${r.city}`,
     `  Estimated boxes: ${r.numberOfBoxes}`,
     `  Service:        ${serviceLabel(r)}`,
-    `  Preferred date: ${r.preferredDate}`,
+    `  Preferred date: ${customerDateLabel(r)}`,
     ``,
     `On the day of pickup: ${pickupDayText(r)}`,
     ``,
@@ -199,7 +199,7 @@ function renderCustomerHtml(r: PickupRequest): string {
           ${row("City", r.city)}
           ${row("Estimated boxes", String(r.numberOfBoxes))}
           ${row("Service", serviceLabel(r))}
-          ${row("Preferred date", r.preferredDate)}
+          ${row("Preferred date", customerDateLabel(r))}
         </table>
         <div style="background:#FBF8F0;border-left:3px solid #D8A84A;padding:14px 16px;margin:0 0 18px 0;border-radius:0 6px 6px 0;">
           <div style="font-weight:bold;margin-bottom:6px;">On the day of pickup</div>
@@ -213,6 +213,17 @@ function renderCustomerHtml(r: PickupRequest): string {
       </div>
     </div>
   </div>`;
+}
+
+// Donor typed in their own date because none of the offered dates worked.
+function ownerDateLabel(r: PickupRequest): string {
+  return r.customDate
+    ? `${r.preferredDate} (their own date, none of the offered dates worked: confirm with them)`
+    : r.preferredDate;
+}
+
+function customerDateLabel(r: PickupRequest): string {
+  return r.customDate ? `${r.preferredDate} (we'll confirm this date with you)` : r.preferredDate;
 }
 
 function serviceLabel(r: PickupRequest): string {

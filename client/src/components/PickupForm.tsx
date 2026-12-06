@@ -71,7 +71,21 @@ function resizePhoto(file: File): Promise<string> {
   });
 }
 
-const WEEKS_AHEAD = 3;
+const WEEKS_AHEAD = 6;
+
+// Select value for "None of these work", which lets the donor type a date.
+const OTHER_DATE = "other";
+
+// Tomorrow as YYYY-MM-DD in the donor's time zone: the earliest date they can type in.
+function tomorrowIso() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0"),
+  ].join("-");
+}
 
 // Upcoming Tuesdays and Wednesdays, starting tomorrow.
 function upcomingPickupDates() {
@@ -109,6 +123,7 @@ export function PickupForm() {
       city: "",
       numberOfBoxes: "",
       preferredDate: "",
+      customDate: false,
       notes: "",
       photo: null,
       // Ad landing pages link here with ?service=full to preselect boxing.
@@ -117,6 +132,7 @@ export function PickupForm() {
     },
   });
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [otherDate, setOtherDate] = useState(false);
 
   const mutation = useMutation({
     mutationFn: async (data: InsertPickupRequest) => {
@@ -125,6 +141,7 @@ export function PickupForm() {
     onSuccess: () => {
       setSubmitted(true);
       form.reset();
+      setOtherDate(false);
       window.lmbTrackLead?.(); // ad conversion, see public/tracking.js
     },
   });
@@ -356,8 +373,13 @@ export function PickupForm() {
               <FormItem>
                 <FormLabel>Preferred pickup date</FormLabel>
                 <Select
-                  value={field.value || undefined}
-                  onValueChange={field.onChange}
+                  value={otherDate ? OTHER_DATE : field.value || undefined}
+                  onValueChange={(value) => {
+                    const other = value === OTHER_DATE;
+                    setOtherDate(other);
+                    form.setValue("customDate", other);
+                    field.onChange(other ? "" : value);
+                  }}
                 >
                   <FormControl>
                     <SelectTrigger data-testid="input-preferred-date">
@@ -370,10 +392,26 @@ export function PickupForm() {
                         {opt.label}
                       </SelectItem>
                     ))}
+                    <SelectItem value={OTHER_DATE} data-testid="option-other-date">
+                      None of these work
+                    </SelectItem>
                   </SelectContent>
                 </Select>
+                {otherDate && (
+                  <Input
+                    type="date"
+                    min={tomorrowIso()}
+                    aria-label="Your preferred date"
+                    value={field.value}
+                    onChange={(e) => field.onChange(e.target.value)}
+                    onBlur={field.onBlur}
+                    data-testid="input-custom-date"
+                  />
+                )}
                 <p className="text-xs text-muted-foreground">
-                  Pickups run Tuesdays and Wednesdays.
+                  {otherDate
+                    ? "Pick any day that suits you. We'll reach out to confirm it."
+                    : "Pickups run Tuesdays and Wednesdays."}
                 </p>
                 <FormMessage />
               </FormItem>

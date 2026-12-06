@@ -50,6 +50,7 @@ interface Pickup {
   date: string;
   boxes: string;
   fullService: boolean;
+  customDate: boolean;
   createdAt: string;
   emailFailed: boolean;
   onCalendar: boolean;
@@ -596,6 +597,11 @@ function PickupList({ p }: { p: Summary["pickups"] }) {
                   {r.fullService && (
                     <Badge variant="secondary" className="font-normal">
                       Box &amp; carry out
+                    </Badge>
+                  )}
+                  {r.customDate && (
+                    <Badge variant="outline" className="font-normal">
+                      Confirm date
                     </Badge>
                   )}
                   {r.emailFailed && (

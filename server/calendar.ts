@@ -99,8 +99,11 @@ function clock(minutes: number): string {
 }
 
 /** Calendar title: "Pickup" (or "Pickup + boxing") and the city; customer details stay in the description. */
-export function pickupTitle(r: Pick<PickupRequest, "city" | "fullService">): string {
-  return `${r.fullService ? "Pickup + boxing" : "Pickup"} – ${r.city.trim()}`;
+export function pickupTitle(
+  r: Pick<PickupRequest, "city" | "fullService" | "customDate">
+): string {
+  const confirm = r.customDate ? " (confirm date)" : "";
+  return `${r.fullService ? "Pickup + boxing" : "Pickup"}${confirm} – ${r.city.trim()}`;
 }
 
 /**
@@ -124,6 +127,9 @@ export function pickupEvent(
       `Address: ${r.pickupAddress}, ${r.city}`,
       `Boxes: ${r.numberOfBoxes}`,
       `Service: ${r.fullService ? "We box the books and carry them out" : "Books set out for pickup"}`,
+      ...(r.customDate
+        ? [`Date: the donor's own date (none of the offered dates worked). Confirm it with them.`]
+        : []),
       `Notes: ${r.notes || "(none)"}`,
       `Photo: ${r.photo ? "yes, attached to the pickup request email" : "(none)"}`,
       ``,
