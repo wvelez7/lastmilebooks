@@ -383,8 +383,8 @@ function ProfitTile({
   monthName: string;
 }) {
   const p = data.profit;
-  // Amazon fees are only estimated without the Finance role, so its profit
-  // (and the total) isn't shown as a number.
+  // Amazon fees are only estimated without the Finance role, so the total
+  // profit isn't shown; Amazon's own line says its fees are estimated.
   const amazonProfitKnown = p.amazonConnected && !p.amazonFinanceMissing;
   const tone = (n: number) => (n < 0 ? "bad" : n > 0 ? "good" : undefined);
   return (
@@ -403,11 +403,15 @@ function ProfitTile({
         )}
       </div>
       <div className="space-y-1">
-        <Line
-          label={p.amazonConnected ? "Amazon sales" : "Amazon sales (not connected)"}
-          value={money(month.amazon.sales)}
-          muted={!p.amazonConnected}
-        />
+        {p.amazonConnected && !amazonProfitKnown ? (
+          <Line label="Amazon profit (fees estimated)" value={money(month.amazon.profit)} />
+        ) : (
+          <Line
+            label={p.amazonConnected ? "Amazon sales" : "Amazon sales (not connected)"}
+            value={money(month.amazon.sales)}
+            muted={!p.amazonConnected}
+          />
+        )}
         <Line
           label={p.ebayConnected ? "eBay sales" : "eBay sales (not connected)"}
           value={money(month.ebay.sales)}
@@ -417,7 +421,7 @@ function ProfitTile({
         {amazonProfitKnown && <Line label="eBay profit" value={money(month.ebay.profit)} />}
       </div>
       {p.amazonConnected && p.amazonFinanceMissing && (
-        <Note>Amazon profit isn't shown: its fees are estimates until the Finance and Accounting role is added.</Note>
+        <Note>Amazon profit uses estimated fees until the Finance and Accounting role is added.</Note>
       )}
       <Note>eBay profit leaves out promoted-listing fees and labels bought on eBay.</Note>
     </Tile>
