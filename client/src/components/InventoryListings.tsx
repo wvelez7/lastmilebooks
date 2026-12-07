@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
-import type { AmazonSide, EbaySide, InventoryListing, InventoryListingsResponse } from "@shared/inventoryMarket";
+import type { AmazonSide, EbaySide, InventoryListing, InventoryListingsResponse, MatchResult } from "@shared/inventoryMarket";
+import { matchMin, matchPrice } from "@shared/inventoryMarket";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -310,7 +311,71 @@ function AmazonCell({
   );
 }
 
-function LowestCell({ l }: { l: InventoryListing }) {
+// What "Match Lowest Price" would do on each marketplace, for the confirm step.
+function matchPlan(l: InventoryListing) {
+  if (!l.lowest) return [];
+  const lowest = l.lowest.price;
+  const plan: { name: string; from: number; price: number; min: number | null; fromMin: number }[] = [];
+  for (const [name, side] of [["eBay", l.ebay], ["Amazon", l.amazon]] as const) {
+    if (!side) continue;
+    const price = matchPrice(side, lowest);
+    if (price !== null) plan.push({ name, from: side.price, price, min: matchMin(side.min, price), fromMin: side.min });
+  }
+  return plan;
+}
+
+function MatchButton({ l, onMatch }: { l: InventoryListing; onMatch: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const plan = matchPlan(l);
+  if (plan.length === 0) return null;
+  if (!confirming) {
+    return (
+      <Button size="sm" variant="outline" className="mt-2 h-7 px-2 text-xs" onClick={() => setConfirming(true)}>
+        Match Lowest Price
+      </Button>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-1 rounded border bg-muted/40 p-2 text-xs">
+      {plan.map((p) => (
+        <div key={p.name}>
+          <span className="font-medium">{p.name}:</span> {money(p.from)} → {money(p.price)}
+          {p.min !== null && (
+            <div className="text-muted-foreground">
+              min {money(p.fromMin)} → {money(p.min)}
+            </div>
+          )}
+        </div>
+      ))}
+      <div className="flex gap-1 pt-1">
+        <Button
+          size="sm"
+          className="h-7 px-2 text-xs"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await onMatch();
+              setConfirming(false);
+            } catch {
+              // the toast says why
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "Changing…" : "Change price"}
+        </Button>
+        <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={busy} onClick={() => setConfirming(false)}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function LowestCell({ l, onMatch }: { l: InventoryListing; onMatch: () => Promise<void> }) {
   if (!l.lowest) {
     const checked = l.ebay?.checkedAt || l.amazon?.checkedAt;
     return <span className="text-muted-foreground">{checked ? "No other copies" : "Not checked yet"}</span>;
@@ -337,6 +402,7 @@ function LowestCell({ l }: { l: InventoryListing }) {
       )}
       {vs("eBay", l.ebay?.total)}
       {vs("Amazon", l.amazon?.total)}
+      <MatchButton l={l} onMatch={onMatch} />
     </div>
   );
 }
@@ -425,6 +491,37 @@ export default function InventoryListings({ api }: { api: Api }) {
       });
     } catch (e) {
       toast({ title: "Min/max not saved", description: (e as Error).message, variant: "destructive" });
+      throw e;
+    }
+  }
+
+  async function matchLowest(l: InventoryListing) {
+    try {
+      const { results } = (await api("POST", "/api/inventory/listings/match", { key: l.key })) as { results: MatchResult[] };
+      await load();
+      const name = (r: MatchResult) => (r.side === "ebay" ? "eBay" : "Amazon");
+      const done = results.filter((r) => r.ok);
+      const failed = results.filter((r) => !r.ok);
+      if (done.length) {
+        toast({
+          title: "Matched the lowest price",
+          description: done
+            .map((r) => `${name(r)} ${money(r.price)}${r.min !== undefined ? `, min ${money(r.min)}` : ""}`)
+            .join(" · "),
+        });
+      }
+      if (failed.length) {
+        toast({
+          title: `Couldn't change ${failed.map(name).join(" and ")}`,
+          description: failed.map((r) => r.error).join(" · "),
+          variant: "destructive",
+        });
+        if (!done.length) throw new Error("not changed");
+      }
+    } catch (e) {
+      if ((e as Error).message !== "not changed") {
+        toast({ title: "Price not changed", description: (e as Error).message, variant: "destructive" });
+      }
       throw e;
     }
   }
@@ -556,7 +653,7 @@ export default function InventoryListings({ api }: { api: Api }) {
                   )}
                 </td>
                 <td className="py-3 pr-3">
-                  <LowestCell l={l} />
+                  <LowestCell l={l} onMatch={() => matchLowest(l)} />
                 </td>
               </tr>
             ))}

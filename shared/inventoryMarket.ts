@@ -67,3 +67,27 @@ export interface InventoryListingsResponse {
 }
 
 export const priceInputSchema = z.object({ price: z.number().min(0.99).max(10000) });
+
+// "Match Lowest Price": the price that makes what the buyer pays (shipping
+// included) equal to the cheapest other copy, or null if you're already there.
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+export function matchPrice(side: { price: number; total: number }, lowest: number): number | null {
+  const price = cents(lowest - (side.total - side.price));
+  return price >= 0.99 && price < side.price - 0.005 ? price : null;
+}
+
+// If the min would block the matched price, it goes to $1 under that price.
+export function matchMin(min: number, price: number): number | null {
+  return min > price + 0.005 ? Math.max(0.99, cents(price - 1)) : null;
+}
+
+export interface MatchResult {
+  side: "ebay" | "amazon";
+  ok: boolean;
+  price?: number; // the new price
+  min?: number; // the new min, when it had to come down
+  error?: string;
+}
+
+export const matchInputSchema = z.object({ key: z.string().min(1) });

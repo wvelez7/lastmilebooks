@@ -1,7 +1,8 @@
 import { toIsbn13 } from "@shared/profit";
 import { effectiveMin } from "@shared/ebayRepricer";
 import { effectiveMinMax } from "@shared/repricer";
-import type { AmazonSide, EbaySide, InventoryListing, InventoryListingsResponse, LowestOffer } from "@shared/inventoryMarket";
+import type { AmazonSide, EbaySide, InventoryListing, InventoryListingsResponse, LowestOffer, MatchResult } from "@shared/inventoryMarket";
+import { matchMin, matchPrice } from "@shared/inventoryMarket";
 import { db } from "../storage";
 import { ebayListings } from "@shared/schema";
 import { inventoryStore } from "./store";
@@ -136,4 +137,50 @@ export function listInventory(): InventoryListingsResponse {
     ebayAt: ebayListingStatus().refreshedAt,
     amazonAt: repricer.listingsRefreshedAt(),
   };
+}
+
+// "Match Lowest Price" for one book: on each marketplace where you're above the
+// cheapest other copy, set the price so the buyer pays the same, and bring the
+// repricer's min down to $1 under it if the min was in the way.
+export async function matchLowest(key: string): Promise<MatchResult[]> {
+  const listing = listInventory().listings.find((l) => l.key === key);
+  if (!listing) throw new Error("That book isn't listed anymore");
+  if (!listing.lowest) throw new Error("No other copies to match");
+  const lowest = listing.lowest.price;
+  const results: MatchResult[] = [];
+
+  if (listing.ebay) {
+    const e = listing.ebay;
+    const price = matchPrice(e, lowest);
+    if (price !== null) {
+      const [r] = await ebayRepricer.applyPrices([{ itemId: e.itemId, price }], "Matched lowest by hand");
+      if (!r.ok) {
+        results.push({ side: "ebay", ok: false, error: r.error ?? "eBay didn't take the price" });
+      } else {
+        // A price set this way is the new starting price, like one typed in.
+        ebayRepricer.setBasePrice(e.itemId, price);
+        const min = matchMin(e.min, price);
+        if (min !== null) ebayRepricer.setMin(e.itemId, min);
+        results.push({ side: "ebay", ok: true, price, ...(min !== null ? { min } : {}) });
+      }
+    }
+  }
+
+  if (listing.amazon) {
+    const a = listing.amazon;
+    const price = matchPrice(a, lowest);
+    if (price !== null) {
+      try {
+        await repricer.setPriceByHand(a.sku, price);
+        const min = matchMin(a.min, price);
+        if (min !== null) repricer.setMinMax(a.sku, min, Math.max(a.max, price));
+        results.push({ side: "amazon", ok: true, price, ...(min !== null ? { min } : {}) });
+      } catch (err) {
+        results.push({ side: "amazon", ok: false, error: (err as Error).message });
+      }
+    }
+  }
+
+  if (results.length === 0) throw new Error("You're already at or below the lowest price");
+  return results;
 }

@@ -419,6 +419,11 @@ export async function applyPrices(
   return results;
 }
 
+// A price set by hand some other way (inventory page) is the new starting price.
+export function setBasePrice(itemId: string, price: number): void {
+  saveRepricerRow(itemId, { targetPrice: null, held: false, basePrice: price, status: "Changed by hand", changedAt: new Date().toISOString() });
+}
+
 // Sets each book's min to a percent below its current price, by hand.
 export function setMinPercentBelow(itemIds: string[], percent: number): number {
   let n = 0;

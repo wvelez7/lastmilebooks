@@ -28,8 +28,8 @@ import * as repricer from "./repricer";
 import * as amazonReinstate from "./amazonReinstate";
 import * as amazonOffers from "./amazonOffers";
 import * as ebayRepricer from "./ebayRepricer";
-import { listInventory } from "./inventoryMarket";
-import { priceInputSchema } from "@shared/inventoryMarket";
+import { listInventory, matchLowest } from "./inventoryMarket";
+import { matchInputSchema, priceInputSchema } from "@shared/inventoryMarket";
 import { ebayRepricerSettingsSchema, priceChangeSchema } from "@shared/ebayRepricer";
 import * as profit from "./profit";
 import { profitSettingsSchema } from "@shared/profitReport";
@@ -82,6 +82,17 @@ export function registerInventoryRoutes(app: Express) {
     const [result] = await ebayRepricer.applyPrices([{ itemId: String(req.params.itemId), price: parsed.data.price }]);
     if (!result.ok) return res.status(400).json({ error: result.error ?? "eBay didn't take the price" });
     res.json({ price: result.price });
+  });
+
+  // "Match Lowest Price" on the inventory page.
+  app.post("/api/inventory/listings/match", requireAdmin, async (req, res) => {
+    const parsed = matchInputSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Which book?" });
+    try {
+      res.json({ results: await matchLowest(parsed.data.key) });
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
   });
 
   app.put("/api/inventory/listings/amazon/:sku/price", requireAdmin, async (req, res) => {
