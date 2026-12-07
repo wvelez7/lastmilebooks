@@ -1,0 +1,369 @@
+# Book pallet watch: seen lots
+
+One line per lot: site | ID | title | location | closes | status/first seen.
+Lots listed here have already been reported. Only alert on IDs that are not here.
+
+## GovDeals (IDs are asset/account)
+- 5981/7547 | 3 Pallet of Used Books | Tempe, AZ | 2026-11-09 | seen 2026-11-04
+- 209/9222 | Elementary & High School Math Books (9 pallets) | Rolling Hills, CA | 2026-11-11 | seen 2026-11-04
+- 9757/1428 | Large Lot of Books incl. Guinness 2017 | Enoch, UT | 2026-11-10 | seen 2026-11-04
+- 4890/16167 | Used library books | Columbus, OH | 2026-11-10 | seen 2026-11-04
+- 1358/1530 | Library Books | Wildwood, MO | 2026-11-12 | seen 2026-11-04
+- 759/1078 | Books, CD/Audiobooks and DVDs | Moncks Corner, SC | 2026-11-09 | seen 2026-11-04
+- 550/5447 | Curriculum Books | Republic, MO | 2026-11-09 | seen 2026-11-04
+- 550/20448 | 3 Big Boxes of Assorted Books | Hattiesburg, MS | 2026-11-17 | seen 2026-11-04
+- 37416/3934 | Childrens Books | Washington, DC | 2026-11-11 | seen 2026-11-04
+- 3035/17125 | Lot of 18 Various Religious Books | Brooklyn, NY | 2026-11-09 | seen 2026-11-04
+- 161720/4703, 161685/4703, 161637/4703, 161702/4703, 161703/4703, 161625/4703, 161623/4703, 161717/4703, 161765/4703, 161764/4703 | Mixed book gaylords | Atlanta, GA | 2026-11-10 | seen 2026-11-04
+- 4092/2387, 4093/2387, 4094/2387, 4095/2387 | Pallets of school resources | Springfield, MO | 2026-11-09 | seen 2026-11-04
+- 16/12749 | Lot Elementary books (14 boxes) | Versailles, MO | 2026-11-10 | seen 2026-11-04
+- 161690/4703 | Books: Religious | Atlanta, GA | 2026-11-10 | seen 2026-11-04
+- 1722/6840 | College and Career Readiness Materials/Books (30+ boxes) | Morganton, NC | 2026-11-10 | seen 2026-11-04
+- 99/7840 | Social Studies textbooks | Oxford, OH | 2026-11-11 | seen 2026-11-04
+- 2340/17035, 2342/17035, 2343/17035, 2344/17035, 2346/17035, 2347/17035 | Into Reading K-1 Curriculum lots | Bothell, WA | 2026-11-30 | seen 2026-11-04
+- 144/27394, 145/27394 | Pallet of Books (library, textbooks, atlases) | University Place, WA | 2026-11-13 | seen 2026-11-06
+- 19/26992 | K-12 Assorted Textbooks (several pallets) | Carthage, MO | 2026-11-19 | seen 2026-11-06
+- 161865/4703, 161889/4703, 161811/4703, 161810/4703, 161869/4703, 161796/4703, 161797/4703 | Mixed book gaylords | Atlanta, GA | 2026-11-10 | seen 2026-11-06
+- 161934/4703, 161960/4703, 161984/4703 | Mixed book gaylords | Atlanta, GA | 2026-11-10 | seen 2026-11-09
+- 1274/27102, 1275/27102 | Pallet of Assorted Library Books | Kennewick, WA | 2026-11-15 | seen 2026-11-09
+- 2565/2349 | LOT OF TEXTBOOKS (6 pallets) | Mobile, AL | 2026-11-20 | seen 2026-11-09
+- 1564/16538 | Books of Novels | Harrisburg, IL | 2026-11-10 | seen 2026-11-09
+- 16806/23260 | Lot of Assorted Books | Henrico, VA | 2026-11-16 | seen 2026-11-09
+- ignored (small or not mainly books): 1801/3184 Rolla MO, 37910/430 Jefferson City MO (~20 books), 4245/6209 Portland OR, 63/33030 and 64/33030 Unionville MO classroom sets, 31/12749 Versailles MO (32 books), 68/19798 New Orleans LA (3 books), 9758/1428 Enoch UT audiobooks | seen 2026-11-09
+- 17/29982, 18/29982 | 10 cases of Library Books (each) | Bee Cave, TX | 2026-11-19 | seen 2026-11-09 (pm run)
+- ignored (small): 14/32994 (20 books), 2699/30515 (9), 3333/94 (9), 2587/30515, 2721/30515, 2725/30515, 16692/23260 (5), 6747/176, 8332/8345/8346/8347/8364 of 9842 (single manuals), 2077-2084/30995 and 369-371/19403 (10 comics each) | seen 2026-11-09 (pm run)
+- 24850/7265 | Pallet of Books and Newspapers (1800s) | Lexington, KY | 2026-11-16 | seen 2026-11-12
+- 24882/7265 | 9 Boxes of Books | Lexington, KY | 2026-11-17 | seen 2026-11-12
+- 54846/357 | Text Books (410, 24 boxes/1 pallet) | Valdosta, GA | 2026-11-17 | seen 2026-11-12
+- 9795/1428, 9796/1428, 9798/1428, 9800/1428 | Large lots of library fiction (103-136 each) | Bicknell, UT | 2026-11-17 | seen 2026-11-12
+- 5617/16030 | Our Virginia history textbooks (125) | Ashland, VA | 2026-11-30 | seen 2026-11-12
+- 908/8987 | College Algebra hardbacks (~270, 27 boxes) | Poplar Bluff, MO | 2026-11-15 | seen 2026-11-12
+- 162020/4703, 162038/4703, 162039/4703, 162044/4703, 162049/4703, 162164/4703, 162186/4703, 162189/4703, 162203/4703, 162205/4703 | Mixed book gaylords | Atlanta, GA | 2026-11-17 | seen 2026-11-12
+- ignored (small or not books): 9797/1428 (59 books) and 9799/1428 (78) Bicknell UT, 5618/16030 Ashland VA (21 textbooks), 103/13632 (32 textbooks), 2014/2015/2016/1998/2011 of 30616 Escondido CA (comic lots, 4-49 each), 13600-13800/10826 (single books), 4641/10799 (14 comics) | seen 2026-11-12
+- 9792/1428 | Large Lot of Approx. 95 Foreign Language Dictionaries | Salt Lake City, UT | 2026-11-17 | seen 2026-11-12 (pm run)
+- ignored (small or not books): 1276/27102 Kennewick WA (pallet of manipulatives/games/toys), 2697/30515 Ann Arbor MI (12 study guides), 876/8781 (shop manuals), 104/13632 (8 textbooks), 8332-8368/9842 (single manuals), 906-914/8987 (single books) | seen 2026-11-12 (pm run)
+- ignored (not book lots or single books): 9802/1428 (audiobooks), 13602-13807/10826 (single books), 2117/28926 (one book), 37781/430 (kitchen cart) | seen 2026-11-12 (3rd run)
+- 995/21519, 996/21519 | Pallet of Assorted Novels | Spanaway, WA | 2026-11-20 | seen 2026-11-13
+- 997/21519 | Pallet of ELA Springboard (curriculum) | Spanaway, WA | 2026-11-20 | seen 2026-11-13
+- 54919/357 | 894 Books, Tapes, and Films | Carrollton, GA | 2026-11-19 | seen 2026-11-13
+- 54913/357 | 165 Books | Statesboro, GA | 2026-11-19 | seen 2026-11-13
+- 162232/4703, 162240/4703, 162272/4703 | Mixed book gaylords | Atlanta, GA | 2026-11-17 | seen 2026-11-13
+- 162215/4703 | Books: Religious | Atlanta, GA | 2026-11-17 | seen 2026-11-13
+- 2364/17035, 2365/17035, 2366/17035, 2367/17035, 2368/17035 | Into Reading K-1 Curriculum lots | Bothell, WA | 2026-12-12 | seen 2026-11-13
+- ignored (small or not books): 54909/357 (37 books), 1154/25962 (book cases), 1352/27102 (whiteboard/rack) | seen 2026-11-13
+- 162298/4703 | Mixed book gaylord (NOV26-1004) | Atlanta, GA | 2026-11-17 | seen 2026-11-15
+- 1058/24170 | Elementary readers and Math Manipulatives (8 large boxes) | Georgetown, TX | 2026-11-16 | seen 2026-11-15
+- 479/1242 | LAW BOOKS (~4 boxes, obsolete) | Rockwall, TX | 2026-11-30 | seen 2026-11-15
+- ignored (small or specialty): 66/32826 (50-80 children's books), 298/20376 St. Charles IL (fire training books, no qty), 187/25966 Monroe WA (11-volume encyclopedia), 50-52/29995 (plastic book boxes), 2214/28050 (talking book players) | seen 2026-11-15
+- 6852/1910, 6853/1910, 6854/1910, 6858/1910 | Deselected Library Books A-D (2 pallets each) | Lees Summit, MO | 2026-11-23 | seen 2026-11-19
+- 576/6286 | 4000+ Used Books (K-5 library & ELA) | Latham, NY | 2026-11-21 | seen 2026-11-19
+- 37500/3934 | CHILDRENS BOOKS (1 pallet) | Washington, DC | 2026-11-20 | seen 2026-11-19
+- 162322/4703, 162342/4703, 162343/4703, 162359/4703, 162488/4703, 162489/4703 | Mixed book gaylords (162489 soft back) | Atlanta, GA | 2026-11-24 | seen 2026-11-19
+- 54884/226 | 8 Boxes of Misc. Books | Roanoke, VA | 2026-11-22 | seen 2026-11-19
+- 54959/357 | 224 Textbooks | Columbus, GA | 2026-11-24 | seen 2026-11-19
+- 54474/357 | Books, DVD, CD & vinyl (1,817 items) | Columbus, GA | 2026-11-30 | seen 2026-11-19
+- 919/2637 | 2nd and 3rd grade curriculum (boxes) | Kirkwood, MO | 2026-11-20 | seen 2026-11-19
+- 2341/17035, 2345/17035 | Into Reading K-1 Curriculum lots | Bothell, WA | 2026-12-17 | seen 2026-11-19
+- ignored (small or not books): 73-78, 137-140, 143-149 of 26711 Buckeye AZ (HMH curriculum, largest 68 textbooks), 2794/30515 Ann Arbor MI (no qty) and 2795/30515 (two totes), 162345/4703 (collectibles mix), 17059/23260 and 17089/23260 (4-8 books) | 2026-11-27 | seen 2026-11-19
+- 605/13073, 606/13073, 607/13073, 608/13073 | Lot - Instructional Resources (1 pallet each; 605 MS library books, 606 mixed curriculum + library books, 607/608 mostly curriculum + some library books) | Jefferson City, MO | 2026-11-27 | seen 2026-11-19 (pm run)
+- ignored (curriculum only or furniture): 609/13073 Jefferson City MO (workbooks/kits), 554/5447 Republic MO (curriculum + file cabinets/bookcases), 1354/1355 of 5976 (book bins) | 2026-11-29 | seen 2026-11-19 (pm run)
+- note 2026-11-19 pm: local filter worked (319 local vs 2,363 nationwide). Nationwide "books" pages 1-3 read; nothing new past page 1.
+- note 2026-11-19: local 250-mi filter worked (310 results vs 2,345 nationwide). Nationwide "books" pages 1-7 of 20 read; pages 3-7 had no book lots, so 8-20 were skipped.
+- 83/12918 | 3 Pallets of old library books | Tacoma, WA | 2026-11-30 | seen 2026-11-22
+- 3393/2751, 3394/2751, 3395/2751, 3396/2751, 3397/2751, 3400/2751, 3401/2751, 3402/2751, 3403/2751 | Park Hill School fiction/nonfiction + ELA curriculum lots (226-2,233 items each) | Kansas City, MO | 2026-11-27 | seen 2026-11-22
+- 54999/357 | 989 Books (South GA State College) | Waycross, GA | 2026-11-29 | seen 2026-11-22
+- 55023/357 | Various Books, 826 (Augusta University) | Augusta, GA | 2026-12-06 | seen 2026-11-22
+- 162522/4703, 162523/4703, 162565/4703, 162567/4703, 162580/4703, 162582/4703, 162583/4703 | Mixed book gaylords | Atlanta, GA | 2026-11-24 | seen 2026-11-22
+- 2411/1189, 2409/1189, 2408/1189 | Pallet MS textbooks; ~50 boxes classroom reading books; 2,395 Leader In Me workbooks | Wentzville, MO | 2026-11-27 | seen 2026-11-22
+- 1736/6061 | 18 boxes atlas, encyclopedias, fiction, instructional | Raymore, MO | 2027-01-04 | seen 2026-11-22
+- 1733/6061 | Large lot of teacher resource books | Peculiar, MO | 2026-12-20 | seen 2026-11-22
+- 195/5500 | Used Curriculum Books | Norwalk, IA | 2026-11-26 | seen 2026-11-22
+- 3813/4394 | 5 boxes library books + 2 book carts + 3 desks | Saint Peters, MO | 2026-12-03 | seen 2026-11-22
+- ignored (small or curriculum kits): 3398/2751 Kansas City MO (48 LLI kit items), 88/12918 Tacoma WA (4 boxes), 85/12918 Tacoma (Wonders bundle), 3814/4394 Saint Peters MO (2 boxes), 24999/7265 Lexington KY (3 boxes) | 2026-12-03 | seen 2026-11-22
+- note 2026-11-22: local 250-mi filter worked (279 local vs 2,149 nationwide). Nationwide "books" all 18 pages read; local "library books" returned no real results.
+- 3399/2751 | Elementary ELA, Levelled Readers, Professional Development (34 boxes, 1,071 items) | Kansas City, MO | 2026-11-27 | seen 2026-11-23
+- ignored (single comics, no qty, or not books): 569-576/29477 West Hills CA (single CGC comics), 1166/28126 (2 comics), 27/32454 San Jose CA (holiday books, no qty), 2370/4214 (library carts), 104/13790 (book display), 11146/11288/11332 of 23980 (book bins) | 2026-12-10 | seen 2026-11-23
+- note 2026-11-23: local 250-mi filter worked (337 local vs 2,527 nationwide). Nationwide "books" all 22 pages read; local "library books" again returned only recommendations (no count).
+- 44/22842 | 16 Gaylords of mixed Hard and Soft Back Books (Oakland USD) | Oakland, CA | 2026-11-25 | seen 2026-11-25
+- 162671/4703, 162686/4703, 162716/4703, 162724/4703, 162752/4703, 162766/4703, 162770/4703, 162771/4703, 162814/4703, 162822/4703, 162848/4703 | Mixed book gaylords | Atlanta, GA | 2026-12-01 | seen 2026-11-25
+- 51/20745 | Pallet of books (200+, scientific/reference) | Ocean Springs, MS | 2026-12-11 | seen 2026-11-25
+- 555/20448, 556/20448 | 3 Big Boxes of Assorted Books (each) | Hattiesburg, MS | 2026-12-14 | seen 2026-11-25
+- 54927/226 | Library Books - Medical (~345, 13 boxes) | Richmond, VA | 2026-11-29 | seen 2026-11-25
+- 22/29982 | Gently Used Library Books (6 cases) & DVDs | Bee Cave, TX | 2026-12-03 | seen 2026-11-25
+- 21/29982 | Coffee Table art/architecture books (4 cases) | Bee Cave, TX | 2026-12-03 | seen 2026-11-25
+- ignored (small or not books): 1586/11866 Huntsville AL (23 books + DVDs), 32/32454, 33/32454, 34/32454 San Jose CA (no qty, museum books/tote), 2119/28926, 15/22254 (code books), 10017-10020/23980 (decor), 2546/3821 (bookcheck machine) | 2026-12-11 | seen 2026-11-25
+- note 2026-11-25: local 250-mi filter worked (348 local vs 2,508 nationwide). Local "library books" 0 results; local "pallet books" 17. Nationwide "books" all 21 pages read (pages 15-21 via the site's own pagination after the browser stopped allowing new GovDeals page loads).
+- 162868/4703, 162884/4703, 162915/4703 | Mixed book gaylords (soft back) | Atlanta, GA | 2026-12-01 | seen 2026-11-27
+- ignored (small, no qty or not books): 17204/23260 Henrico VA (6 books), 54966/226 Dublin VA (Parker/Kellerman lot, no qty), 4362/6209 Portland OR (Beatles magazines), 140/16932 Woodland CA (stamp booklets) | 2026-12-09 | seen 2026-11-27
+- note 2026-11-27: local 250-mi filter worked (323 local vs 2,474 nationwide). Local "library books" 0 results; local "pallet books" 9 (none books). Nationwide "books" all 21 pages read at 120 per page (/en/search/filters?...&pn=N&ps=120).
+- 162937/4703 | Mixed book gaylord (DEC26-0198, soft back) | Atlanta, GA | 2026-12-01 | seen 2026-11-29
+- ignored (not book lots or a single set): 839/28186 (War of the Rebellion set), 8758/20309 and 11225/11233 of 22456 (coin/stamp books) | 2026-12-29 | seen 2026-11-29
+- note 2026-11-29: local 250-mi filter worked (293 local vs 2,057 nationwide). Local "library books" 0 results; local "pallet books" 9 (none books). Nationwide "books" all 18 pages read at 120 per page.
+- 210/16435, 211/16435, 212/16435 | Pallets of textbooks/workbooks (~427, ~813, ~242) | Princeton, WV | 2026-12-07 | seen 2026-12-01
+- 55083/357, 55084/357, 55085/357 | Library Reference Books (116, 102, 107; Kennesaw State) | Kennesaw, GA | 2026-12-08 | seen 2026-12-01
+- 149/22148, 150/22148 | 10 / 9 boxes discarded library books | Asheboro, NC | 2026-12-05 | seen 2026-12-01
+- 9881/1428, 9882/1428 | Large lot juvenile fiction (~180) / adult fiction (qty not stated) | Bicknell, UT | 2026-12-08 | seen 2026-12-01
+- 578/6286 | 436 Used Books - Grades K-5 | Latham, NY | 2026-12-07 | seen 2026-12-01
+- 174/6748 | Educational books (10 boxes, education/pedagogy) | Seekonk, MA | 2026-12-15 | seen 2026-12-01
+- 1/33352 | Lot of 8 boxes of text books (reading/language arts) | Lakewood, NJ | 2026-12-08 | seen 2026-12-01
+- ignored (small or workbooks): 1742/30515 and 1743/30515 (30+ books), 104/5781 handwriting workbooks | 2026-12-31 | seen 2026-12-01
+- note 2026-12-01: local 250-mi filter worked (279 local vs 2,392 nationwide). Local "library books" 1 result (shelving); local "pallet books" 6 (none books). Nationwide "books" pages 1-13+ read at 120 per page; no book lots after page 5. "pallet books" 128, "library books" 72, "gaylord books" 20.
+- 163000/4703, 163016/4703, 163019/4703, 163020/4703, 163047/4703, 163110/4703, 163124/4703, 163189/4703, 163199/4703, 163214/4703, 163239/4703, 163244/4703, 163280/4703, 163301/4703, 163314/4703, 163317/4703, 163318/4703, 163340/4703, 163343/4703, 163344/4703, 163360/4703 | Mixed book gaylords ($700-750 openings) | Atlanta, GA | 2026-12-08 | seen 2026-12-04
+- 163197/4703, 163201/4703 | Books: Religious | Atlanta, GA | 2026-12-08 | seen 2026-12-04
+- 371/7287 | Stand Out ESL textbooks/workbooks (~1,700) | Sunnyvale, CA | 2026-12-10 | seen 2026-12-04
+- 373/7287 | Geometry CA textbooks (~150) | Cupertino, CA | 2026-12-10 | seen 2026-12-04
+- 36738/3934, 37640/3934 | Children's Books - 1 pallet (each) | Washington, DC | 2026-12-11 | seen 2026-12-04
+- 3831/4583, 3832/4583, 3833/4583 | 2 skids elementary library books; 1 skid MS textbooks; 1 skid HS textbooks | Chesterfield, MO | 2026-12-09 | seen 2026-12-04
+- 2378/17035, 2379/17035, 2383/17035 | K-12 Library Assorted Books (boxes, qty not stated) | Bothell, WA | 2026-12-09/10 | seen 2026-12-04
+- 2384/17035, 2385/17035 | Mixed/Algebra textbooks (1,583 lb / 1,174 lb) | Bothell, WA | 2026-12-10 | seen 2026-12-04
+- 28918/2863 | Assorted books, textbooks, magazines, manuals (UCF, qty not stated) | Orlando, FL | 2026-12-09 | seen 2026-12-04
+- 54923/226 | Library Books - Medical (~333, 15 boxes) | Richmond, VA | 2026-12-14 | seen 2026-12-04
+- 175/7669 | 8 boxes used/damaged books | Nyack, NY | 2026-12-09 | seen 2026-12-04
+- 2961/979 | 8 boxes classroom math/blueprint textbooks | Chattanooga, TN | 2026-12-09 | seen 2026-12-04
+- 129/10671 | Open Court Reading K-3 (3 pallets, curriculum) | Marysville, OH | 2026-12-09 | seen 2026-12-04
+- ignored (small or not mainly books): 372/7287 Cupertino CA (~70 algebra textbooks), 929/30914 Lincoln NE (27 items), 8915/4821 Bowling Green OH (mostly records), 2/33352 Lakewood NJ (2 boxes), 163332/4703 (pictures/magazines mix) | 2027-01-04 | seen 2026-12-04
+- note 2026-12-04: local 250-mi filter worked (264 local vs 2,425 nationwide). Local "library books" 1 result (shelving); local "pallet books" 13 (none books). Nationwide "books" pages 1-7 read at 120 per page; no book lots after page 5. "pallet books" 161, "library books" 92, "gaylord books" 44.
+- note 2026-12-05: local 250-mi filter worked (298 local vs 2,625 nationwide). Local "library books" 1 result (shelving); local "pallet books" 13 (none books). Nationwide "books" all 22 pages read at 120 per page (no book lots after page 8); "pallet books" 169, "library books" 92, "gaylord books" 44. No new book lots; 13761/10826 Indianapolis is a single book.
+- 23/29982 | Gently used Middle Grade Chapter Books (6 cases, ~35 lb each) | Bee Cave, TX | 2026-12-17 | seen 2026-12-07
+- ignored (small or specialty): 55204/357 Atlanta GA (67 law books), 16503/23260 Henrico VA (cart of 1950 Code of Virginia law books), 145/16876 (desk + bookshelf) | 2026-12-18 | seen 2026-12-07
+- note 2026-12-07: local 250-mi filter worked (302 local vs 2,461 nationwide). Local "library books" 1 result (shelving); local "pallet books" 12 (none books). Nationwide "books" pages 1-7 read at 120 per page (no book lots after page 3); "pallet books" 140, "library books" 83, "gaylord books" 44.
+
+## Public Surplus (auction numbers)
+- 4121656 | Pallet of library books ~1440~ | Lindon, UT | 2026-11-09 | seen 2026-11-04
+- 4123071 | Library Books and Textbooks | Trout Lake, WA | 2026-11-08 | seen 2026-11-04
+- 4123175, 4123177 | Lot 47 and Lot 48 Discarded Library Books | Tempe, AZ | 2026-11-18 | seen 2026-11-04
+- 4122384 | Library Books (308) | Waycross, GA | 2026-11-10 | seen 2026-11-04
+- 4121040 | Book Lot: Weeded Library Books | Anoka, MN | 2026-11-25 | seen 2026-11-04
+- 4122229, 4122230 | Misc. Books for All Ages | Phoenix, AZ | 2026-11-11 | seen 2026-11-06
+- 4124418 | Lot 61 Misc Curriculum and Library Books | Tempe, AZ | 2026-11-19 | seen 2026-11-06
+- 4124499 | 464 K-5 Library Books (10 boxes) | Tucson, AZ | 2026-11-12 | seen 2026-11-06
+- 4124439 | 225 Professional Titles (6 boxes) | Tucson, AZ | 2026-11-12 | seen 2026-11-06
+- 4122056, 4122059, 4122060 | BOOKS | Salt Lake City, UT | 2026-11-09 | seen 2026-11-06
+- 4118027 | Retired History/Geography Curriculum (~225 copies) | White Bear Lake, MN | 2026-11-11 | seen 2026-11-06
+- 4119076 | Retired Math Curriculum (~220 copies) | White Bear Lake, MN | 2026-11-12 | seen 2026-11-06
+- 4115102, 4115105 | Book Lot: Misc Wonders | Anoka-Hennepin ISD, MN | 2026-11-13 | seen 2026-11-06
+- 4114977 | Book Lot: Misc Social Studies Curriculum | Anoka-Hennepin ISD, MN | 2026-11-13 | seen 2026-11-06
+- 4117073 | Book Lot: Misc Wonders | Anoka-Hennepin ISD, MN | 2026-11-18 | seen 2026-11-06
+- 4122713, 4122715 | Book Lot: Misc Wonders | Anoka-Hennepin ISD, MN | 2026-11-25 | seen 2026-11-06
+- 4096040 | Assorted Law Books (1 pallet) | Houston, TX | 2026-11-11 | seen 2026-11-06
+- 4119031 | The Outsiders paperback (~100 copies) | Lebanon, OH | 2026-11-12 | seen 2026-11-06
+- 4104242, 4104244, 4120289, 4120587 | Assorted books and library media | Leesburg, VA | 2026-11-12 | seen 2026-11-06
+- 4121097 | 133 GA Digest Law Books | Clarkston, GA | 2026-11-11 | seen 2026-11-06
+- 4122835, 4122836, 4122837 | Lot of Assorted Books (City of Mesa) | Mesa, AZ | 2026-11-11 | seen 2026-11-09
+- ignored (small or not books): 4121592 Minnetonka MN (16 textbooks), 4111799 Amarillo TX (6 books + holiday items), 4124524 Mesa AZ audiobooks | seen 2026-11-09
+- 4127107 | Pallet of library books ~2004~ | Lindon, UT | 2026-11-16 | seen 2026-11-12
+- 4126700 | Surplus Library Books - 22 Pallets | Lexington, KY | 2026-11-17 | seen 2026-11-12
+- 4127894 | Library Books (1,116) | Waycross, GA | 2026-11-18 | seen 2026-11-12
+- 4127279 | Library Books (93) | Dalton, GA | 2026-11-17 | seen 2026-11-12
+- 4126440 | Library Books (qty not stated) | Maricopa, AZ | 2026-11-23 | seen 2026-11-12
+- 4127944, 4127744 | Pallet of Automotive Text Books | Burns Flat, OK | 2026-11-26 | seen 2026-11-12
+- 4126846 | Book Lot: Misc Wonders (#2790) | Anoka, MN | 2026-12-01 | seen 2026-11-12
+- ignored (small): 4127898 Sandy UT (one box), 4121556 Stillwater OK carpentry books, 4125823 Yuma AZ (26 dictionaries), 4127691 (4 textbooks), 4127601/4127602 (20-22 automotive books) | seen 2026-11-12
+- 4128854 | 464 K-5 Library Books (10 boxes), relist of 4124499 | Tucson, AZ | 2026-11-16 | seen 2026-11-13
+- 4129141, 4129142 | Book Lot: Misc Wonders (#2811, #2812) | Anoka, MN | 2026-12-04 | seen 2026-11-13
+- ignored (small): 4129352 Lebanon OH (53 classroom fiction copies) | 2026-11-27 | seen 2026-11-13
+- 4128855 | 225 Professional Titles (6 boxes), relist of 4124439 | Tucson, AZ | 2026-11-16 | seen 2026-11-15
+- 4118131, 4105291 | Library Books (boxes, inventory PDFs) | Sedro-Woolley, WA | 2026-11-27 | seen 2026-11-15
+- 4118669 | HS Science and Math Books (textbooks) | Sedro-Woolley, WA | 2026-11-27 | seen 2026-11-15
+- ignored (small): 4129433 Garland UT (34 Marketing Essentials books) | 2026-11-27 | seen 2026-11-15
+- 4131119 | Pallet of library books ~2161~ | Lindon, UT | 2026-11-30 | seen 2026-11-19
+- 4131648, 4131649 | Lot 49 Discarded Library Books; Lot 62 Library books + curriculum (qty not stated) | Tempe, AZ | 2026-12-01 | seen 2026-11-19
+- 4128184, 4128185 | Lot of Assorted Books (City of Mesa, qty not stated) | Mesa, AZ | 2026-11-23 | seen 2026-11-19
+- 4130806 | 2051 Books (South Georgia Tech) | Waycross, GA | 2026-11-30 | seen 2026-11-19
+- 4132488 | Library Books (1,116), relist of 4127894 | Waycross, GA | 2026-11-28 | seen 2026-11-19
+- 4131499 | Surplus Library Books - 22 Pallets, relist of 4126700 | Lexington, KY | 2026-11-25 | seen 2026-11-19
+- 4129206, 4130392, 4130393, 4131993, 4132273, 4132276, 4132289, 4132332 | Book Lot: Misc Wonders (#2813, 2831, 2832, 2854-2858) | Anoka, MN | 2026-12-07 to 2026-12-10 | seen 2026-11-19
+- 4131858 | Book Lot: Weeded Books (#2833) | Anoka, MN | 2026-12-09 | seen 2026-11-19
+- 4132874 | 124 Books (8 boxes, West Georgia Tech, likely culinary) | Douglasville, GA | 2026-12-03 | seen 2026-11-19 (pm run)
+- ignored (small or not books): 4129999 Amarillo TX (novelties + 6 books), 4130420 Allentown PA (itemized law books), 4132032 Park Valley UT (SAVVAS workbooks) | 2026-11-30 | seen 2026-11-19
+- 4134293, 4133789, 4134240, 4133792 | MISC. BOOK PALLET (Granite School District, 4 lots) | Salt Lake City, UT | 2026-11-24 | seen 2026-11-22
+- 4131201 | Pallet of Industrial Text Books | Burns Flat, OK | 2026-12-02 | seen 2026-11-22
+- ignored (small): 4134225 Lincoln NE (~25 Nebraska books) | 2026-11-30 | seen 2026-11-23
+- ignored (small or specialty): 4134129 Clarkston GA (84 CJS law books), 4127860 Orem UT (~89 cosmetology textbooks, $8,000 opening), 4120982 Hartford CT (~45 copies), 4125056, 4126445 | 2026-11-30 | seen 2026-11-22
+- 4136243 | Village Elementary library Books (qty in PDF list) | Coronado, CA | 2026-12-01 | seen 2026-11-25
+- 4135401 | Weeded books (1 pallet, Chandler USD) | Chandler, AZ | 2026-12-07 | seen 2026-11-25
+- 4090353 | Lot 126 - 2 Library Carts with Middle School books | Spring, TX | 2026-11-30 | seen 2026-11-25
+- 4136339, 4136351, 4136376 | Book Lot: Misc Wonders (#2861-2863, curriculum) | Anoka, MN | 2026-12-15 | seen 2026-11-25
+- ignored (small or specialty): 4136331 Lawrenceville GA (77 business books), 4133667 Phoenix AZ (Patty's hygiene set) | 2026-12-01 | seen 2026-11-25
+- 4119145 | Various middle school textbooks (~440 items, itemized) | Bellingham, WA | 2026-12-24 | seen 2026-11-27
+- ignored (not books): 4112301 Lafayette LA (emergency response books + office supplies) | 2026-11-30 | seen 2026-11-27
+- ignored (science kits or furniture): 4136721-4136765 NV (FOSS science kits), 4135416-4135427 LA (book carts/trucks) | 2027-01-04 | seen 2026-11-29
+- note 2026-11-29: nationwide "books" 5 pages (115 listings) and "library books" 5 listings (all seen); CA "books" 2 pages and "library" 1 page, nothing new.
+- 4138210, 4138223 | 338 books / 98 books (Chattahoochee Tech) | Acworth, GA | 2026-12-07 | seen 2026-12-01
+- 4129734 | Pallet of Books (~22 boxes, history/biography/politics) | Marquette, MI | 2026-12-14 | seen 2026-12-01
+- 4138420 | Book Lot: Weeded Library Books (#2864) | Anoka, MN | 2026-12-21 | seen 2026-12-01
+- 4138489 | Book Lot: Misc Wonders (#2859, curriculum) | Anoka, MN | 2026-12-21 | seen 2026-12-01
+- 4138132, 4127960, 4138130 | Pallet of Automotive Text Books (Lots 2001, 1983, 2000) | Burns Flat, OK | 2026-12-15 | seen 2026-12-01
+- ignored (small): 4137639 Lebanon OH (53 class-set copies), 4138197 Acworth GA (48 books) | 2026-12-14 | seen 2026-12-01
+- note 2026-12-01: CA "books" 10 results and "library" 15, no book lots. Nationwide "books" 3 pages, "library books" 4 listings.
+- 4138105, 4138102, 4138115 | MISC. BOOK PALLLET (Granite School District, 44407/44405/44404) | Salt Lake City, UT | 2026-12-05 | seen 2026-12-04
+- 4139374, 4139370 | Pallet of library books ~1492~ / ~1474~ | Lindon, UT | 2026-12-07 | seen 2026-12-04
+- 4139373 | Village Elementary library Books (PDF list), relist of 4136243 | Coronado, CA | 2026-12-08 | seen 2026-12-04
+- 4139679, 4139678 | Lot of Assorted Books (City of Mesa, qty not stated) | Mesa, AZ | 2026-12-08 | seen 2026-12-04
+- 4138361 | Pallet Of Health Books (Cal Poly) | San Luis Obispo, CA | 2026-12-09 | seen 2026-12-04
+- 4135554, 4135551 | Assortment of Books & Library Media (~400 / ~500) | Leesburg, VA | 2026-12-10 | seen 2026-12-04
+- 4141959 | 127 Accounting and Math & Science Textbooks (8 boxes) | Tucson, AZ | 2026-12-11 | seen 2026-12-04
+- 4141424 | Book Lot: Misc Wonders (#2896, curriculum) | Anoka, MN | 2026-12-25 | seen 2026-12-04
+- ignored (small or specialty): 4138515 Orem UT (~89 cosmetology textbooks, $1,000 opening), 4138945 White Bear Lake MN (57 diesel textbooks), 4140850/4140329/4140327 Oklahoma City (single boxes), 4138990 Phoenix AZ (19 books), 4139757 (audiobooks), 4140119 (comics) | 2026-12-16 | seen 2026-12-04
+- note 2026-12-04: CA "books" 2 pages and "library" 1 page; nationwide "books" 154 listings, "library books" 6.
+- ignored (small): 4137051 Amarillo TX (6 books + holiday items, relist of 4111799) | 2026-12-15 | seen 2026-12-05
+- note 2026-12-05: CA "books" 25 results, CA "library" 13 (none new); nationwide "books" 154 listings (7 pages), "library books" 6.
+- 4139888 | Sound Innovations music instruction books (~4,000 copies per inventory list, ~100 titles) | Fort Wayne, IN | 2026-12-21 | seen 2026-12-07
+- ignored (small or kits): 4141339 Lincoln NE (16 vintage children's books), 4141363 (science box), 4136740/4136743 (math/weather kits) | 2026-12-14 | seen 2026-12-07
+- note 2026-12-07: CA "books" 25 results and CA "library" 10 (nothing new); nationwide "books" 148 listings (6 pages), "library books" 6.
+
+## HiBid (lot numbers)
+- All 21 book lots in Estate Auctions 411 sale 111226, Pahrump, NV, lot numbers 3288502xx to 3288514xx | closes 2026-11-12 | seen 2026-11-04
+- 330138407, 330138408, 330138413 | Pallets of assorted books | Las Vegas, NV | 2026-11-08 | seen 2026-11-06
+- 329729449 | Huge qty hardcover books | Bozeman, MT | 2026-11-19 | seen 2026-11-06
+- 328602720 | Large Assorted Book & Self-Help Collection | Yukon, OK | 2026-11-10 | seen 2026-11-06
+- 327790460 | Large Mixed Book & Encyclopedia Lot | Sullivan, IL | 2026-11-15 | seen 2026-11-06
+- 328762571 | Large Assorted Fiction and Non-Fiction Book Lot | Burlington, IA | 2026-11-14 | seen 2026-11-06
+- 329528078 | Large lot of books | St. Louis, MO | 2026-11-22 | seen 2026-11-06
+- 326202726, 326202728 | Large lot of various books | Tiffin, OH | 2026-11-09 | seen 2026-11-06
+- 329507024 | Large lot of children's books | Bridgeville, DE | 2026-11-13 | seen 2026-11-06
+- 329670453 | Book Shelf with Assorted Books | Bloomington, IN | 2026-11-17 | seen 2026-11-06
+- 329722913 | Large amount of books, plush bears & collectibles | Chesaning, MI | 2026-11-21 | seen 2026-11-06
+- 327505516 | Large Lot of Historical & Antique Books | Harrisville, WV | 2026-11-10 | seen 2026-11-06
+- 328536316, 328536317, 328536318, 328536319, 328536320, 328536321 | *Lot of Books (East Valley Auction) | Mesa, AZ | 2026-11-11 | seen 2026-11-09
+- 329470228 | Large Assorted Book Lot - Includes Shelf | Green Valley, AZ | 2026-11-12 | seen 2026-11-09
+- 329887900 | Books In Four Cardboard Boxes | Albuquerque, NM | 2026-11-15 | seen 2026-11-09
+- 327505518 | Large Lot of Historical, Travel, & More Books | Harrisville, WV | 2026-11-10 | seen 2026-11-09
+- 328861553 | Large lot of assorted books | Canton, IL | 2026-11-14 | seen 2026-11-09
+- 330227758 | LARGE LOT OF KIDS BOOKS | Lebanon, MO | 2026-11-12 | seen 2026-11-09
+- 330016968 | Large Mixed Children's Book Lot | Danville, KY | 2026-11-15 | seen 2026-11-09
+- 329866884, 329866885 | Large lot of paperbacks; Huge lot of Zane Grey hardcovers | Millstadt, IL | 2026-11-24 | seen 2026-11-09
+- 329671784 | Large lot of books | Greenbrier, AR | 2026-11-22 | seen 2026-11-09
+- 329804220 | Lot of 3 Boxes of Books | Crossett, AR | 2026-11-12 | seen 2026-11-09
+- 330084187 | Large Lot of Books | Tontitown, AR | 2026-11-12 | seen 2026-11-09
+- 327581055 | Large Estate Book Lot - 5+ Boxes | Castana, IA | 2026-11-16 | seen 2026-11-09
+- 328788345 | Large Lot of Books - No Shipping | Salisbury, MO | 2026-11-09 | seen 2026-11-09
+- 327038902 | Huge children's book lot (12) boxes+bins | Harrodsburg, KY | 2026-11-09 | seen 2026-11-09
+- 329516159, 329295804 | Large Lot of Books on Shelving Unit; Large Lot of Textbooks | Green Bay, WI | 2026-11-17 / 2026-11-10 | seen 2026-11-09
+- 329734268 | Large Assorted Lot of Hardcover Fiction Books | Lafayette, IN | 2026-11-17 | seen 2026-11-09
+- 329435107 | Large Lot Hardcover Novels | Lyons, NY | 2026-11-11 | seen 2026-11-09
+- 330260260, 330260284 | large lots of children's books | South Mills, NC | 2026-11-15 | seen 2026-11-09
+- 326236154 | 3- Misc box lots of books | Williamsport, MD | 2026-11-20 | seen 2026-11-09
+- 328165332 | Lot: 3 boxes of old books | Denfield, ON | 2026-11-11 | seen 2026-11-09
+- 329192648 | Bulk Lot of Assorted Books | Mississauga, ON | 2026-11-14 | seen 2026-11-09
+- ignored (small): 330274098 and 330274111 Berea OH (seller's "huge" lot = 15 books), 329981689 Bridgeport IL (one box), 328488543 Klamath Falls OR (generic, no size) | seen 2026-11-09
+- 330422721 | HUGE ESTATE BOOK COLLECTION (must take all) | Belgrade, MT | 2026-11-10 | seen 2026-11-09 (pm run)
+- 327038630 | 3 boxes of hardback children books | Harrodsburg, KY | 2026-11-09 | seen 2026-11-09 (pm run)
+- 326864906 | Entire contents of bookcase, large qty | Belle Haven, VA | 2026-11-11 | seen 2026-11-09 (pm run)
+- 328777478 | 3 large boxes of books | Fort Wayne, IN | 2026-11-11 | seen 2026-11-09 (pm run)
+- 329248232 | Large Assortment of Books | Emory, TX | 2026-11-13 | seen 2026-11-09 (pm run)
+- 328861557 | 4 Boxes Assorted Books | Canton, IL | 2026-11-14 | seen 2026-11-09 (pm run)
+- 328441921 | Educational Book Lot in Plastic Bins (4 bins) | Everson, PA | 2026-11-15 | seen 2026-11-09 (pm run)
+- 330213402 | Library of Books and TV Stand | Fort Wayne, IN | 2026-11-15 | seen 2026-11-09 (pm run)
+- 327693122 | Large Assorted Book Collection | Vincennes, IN | 2026-11-16 | seen 2026-11-09 (pm run)
+- 330415651 | Book shelf with large assortment of books | Galeton (Germania Rd), PA | 2026-11-17 | seen 2026-11-09 (pm run)
+- 329748512 | Three Boxes of Book | Paris, TX | 2026-11-18 | seen 2026-11-09 (pm run)
+- 330059625 | (3) Boxes Assorted Books | Kendall, WI | 2026-11-18 | seen 2026-11-09 (pm run)
+- 329504761 | Large assortment of books | Greenbrier, AR | 2026-11-22 | seen 2026-11-09 (pm run)
+- ignored (small or mixed): 329557369 and 329557352 Sylmar CA (single box lots, 23 lb and 10 lb), 326879808 Castana IA (70-80 books + gnomes), 330360310 and 330360311 Centerville IA (antique books, ~25), 330422718 Belgrade MT (mixed estate totes), 327991346 Two Rivers WI (cookbooks/greeting cards), 328684483/328684485/328684486 Pecatonica IL (2 boxes or totes each), 328572422 and 328572601 Athens PA (2 boxes), 328459731 St. Charles MO (2 boxes), 329840029/329840044 Circleville OH (2 boxes), 330274281 Berea OH (Dune paperbacks), 328151786/328151793/328151801/328151806 Leo IN (18-31 military books each) | seen 2026-11-09 (pm run)
+- 330658943, 330658944 | Large Lot of Mixed Books | Henderson, NV | 2026-11-28 | seen 2026-11-12
+- 330470035, 330470036, 330470037, 330470038, 330470039 | Large Lot of Louis L'Amour Books | Hanford, CA | 2026-11-14 | seen 2026-11-12
+- 330808451, 330808469, 330808591 | Pallet of books | Belleville, IL | 2026-11-14 | seen 2026-11-12
+- 330873645, 330873677, 330873681, 330873684, 330873689, 330873691 | Large book lots | Tecumseh, NE | 2026-11-22 | seen 2026-11-12
+- 330700258, 330700261, 330700262 | Large lot of kids books | Jacksonville, AR | 2026-11-15 | seen 2026-11-12
+- 330141725, 330141838, 330141839 | Large home library / mystery / romance book lots | Trophy Club, TX | 2026-11-12 | seen 2026-11-12
+- 329095867 | Assorted Books Mega Lot | Paradise, TX | 2026-11-19 | seen 2026-11-12
+- 329804237, 329804238 | Three Boxes of Books #3 / #4 | Crossett, AR | 2026-11-12 | seen 2026-11-12
+- 330843083 | Large Lot Assorted Hardcover and Softcover Books | Batavia, NY | 2026-11-18 | seen 2026-11-12
+- 330539347 | Large Collection of Assorted Books | Sugarcreek, OH | 2026-11-19 | seen 2026-11-12
+- 330532369 | Large Collection of Christian Literature | West Lafayette, IN | 2026-11-21 | seen 2026-11-12
+- 330439597 | Large group of Hardback books & totes | Chesaning, MI | 2026-11-21 | seen 2026-11-12
+- 330406738 | Large Group Children's Books | Osceola, WI | 2026-11-18 | seen 2026-11-12
+- ignored (small or one box/shelf): 330694227 and 330694225 Sylmar CA (box lots), 330694411 Sylmar (leather-bound set), 330763846 Humble TX (one box), 330344700/330344701 Hazleton PA (one shelf), 330432872 Tecumseh KS (no size), 330675954 Mtn Grove MO (2 boxes), 330667086 Mesa AZ (20+ theology), 330220608 Indianapolis (pickup already passed), Houston PA "Book Mania" single-title lots | seen 2026-11-12
+- 330873838, 330873679 | Large lot of music books; Large lot of prayer and song books | Tecumseh, NE | 2026-11-22 | seen 2026-11-12 (pm run)
+- 329095863 | Cookbooks & Nutrition Books Mega Lot | Paradise, TX | 2026-11-19 | seen 2026-11-12 (pm run)
+- 329722911 | Large amount of collectible books and bear decor | Chesaning, MI | 2026-11-21 | seen 2026-11-12 (pm run)
+- ignored (no stated size, specialty, or small): 330369679 gardening (Canada), 329286469 and 329286865 Westminster MD, 330688909 New Albany IN cookbooks, 328560801 Chickasha OK, 330529164/330528984/330529070 Houston PA (5-title lots), 327985191 Fort Recovery OH gun books, 329904000 Norman OK, 330057924 Thorold ON (Time-Life set), 329016063 Bow WA, 330472856 Manheim PA Golden Books, 330001192 Winnipeg MB, 328503476 Concrete WA art books, 329733363 Amery WI tractor books, 330665424 Montpelier OH recipe books, 330646766 Mustang OK, 327892816 Henderson KY, 330615811 (78 kids books), 330532374 (46 paperbacks), 330432871 Tecumseh KS, 329286118-329286121 Easton Press sets | seen 2026-11-12 (pm run)
+- ignored (small, one box/flat, or no size): 330694468 and 330694469 Sylmar CA (photography book box lots, ~25 lb), 330369715 Oro-Medonte ON (cookbooks, no size), 329968963 North Pole AK (one box), 330780186 and 330780307 Grand Island NE (flats, ~31 books), 330112565 and 328957483 (flats), 330827015 (16 reference books), 330858807 (12 textbooks), 330465325, 330751167, 329981686, 329981688, 330201279 (generic box lots, no size) | seen 2026-11-12 (3rd run)
+- ignored (small or no size): 330145218 East Concord NY (art reference books, ~6 titles named), 330835674 (shelf lot), 330599697/330599705 (rock music paperback lots, local search) | seen 2026-11-13
+- 331384068 | Huge Lot Of Books (qty not stated) | Pawhuska, OK | 2026-11-22 | seen 2026-11-15
+- 331146211 | Lot of books bring boxes (qty not stated) | Mineola, TX | 2026-11-23 | seen 2026-11-15
+- 331252148 | Large Assorted Hardcover and Paperback Book Lot (qty not stated) | Spring, TX | 2026-11-21 | seen 2026-11-15
+- ignored (no size, specialty, mixed or Canada): 331440641 Berry Mills NB, 331380787 Mississauga ON, 331002812 Somerset PA (books+DVDs+VHS), 331252141 Spring TX (collection), 331251637 cookbooks, 331215418 cat books, 331251542 gardening, 330777328 quilting, 331443462, 331443478, 330559916, 330102335, 330944660, 330455136, 331028084, 331288373 (comic), 331259729/331259730 (ID booklets) | seen 2026-11-15
+- 331900496 | Pallet of all new kids books | Terre Haute, IN | 2026-11-23 | seen 2026-11-19
+- 331950389 | Pallet of books & magazines | Belleville, IL | 2026-11-21 | seen 2026-11-19
+- ignored (no stated size, one box, specialty or Canada/Australia): 331527860/331527864/331527866 Thorntown IN, 331877327 Johnstown PA, 331908613 Kearney NE, 331928923 New Haven IN, 331488519 San Antonio TX, 331616809 Panama City Beach FL, 330580531 Mount Vernon KY, 331970919 Pittsville MD (German), 331424219 and 331441074 (Canada), 331493193/331507610 (Australia railway), 331304977 (19 books), 331887629 Yukon OK, 331092728 Eugene OR (Star Trek), 331581279 Manheim PA (2 boxes), 331754101 Longwood FL (detective set), 331833173/331833607/331833422 (local, no size), 331259729/331259730/331259892 (ID books) | seen 2026-11-19
+- ignored (small, specialty or no size): 331935411 (12 textbooks, local), 331292243 (4 books), 331554570 cookbooks, 331875316 Christmas books, 331875887 Dragonlance, 331591113 (9), 331875283, 331875312 puzzle books, 331581318 (2 boxes), 331820632 (24), 331564747 (7 copies), 329865297, 330759289 Star Wars, 331345324 cookbook/wine/garden, 330904908 board games+books, 331445262 Nascar, 331148727, 330361009 | seen 2026-11-19 (pm run)
+- note 2026-11-19 pm: local "books" 150 mi all 1,255 lots screened; "lot of books" 6,569 lots, first 2,000 screened; local "pallet books" 300 mi: 0 lots.
+- note 2026-11-19: local "books" 150 mi: 1,255 lots screened. "lot of books" had 6,537 lots; first 2,000 screened by title (UI pages of 100 via apage). Local "pallet books" 300 mi: no matches.
+- note 2026-11-15: "lot of books" showed 10,000 lots (display cap); first 2,000 screened by title. Local "books" 150 mi: all 1,280 lots screened.
+- note 2026-11-13: "lot of books" had 8,680 lots; first 1,910 screened by title (server pages are 25 lots each).
+- note 2026-11-12 3rd run: "lot of books" had 7,429 lots; pages 1-18 screened by title.
+- note 2026-11-12 pm: "lot of books" had 7,421 lots; pages 1-18 (1,800 lots) screened by title, later pages not read.
+- note 2026-11-12: HiBid "lot of books" listed 7,347 lots in the page view and 3,996 through the site search; titles screened for volume, and only lots with large/mega/pallet/collection wording were opened.
+- note: HiBid "lot of books" returned 9,361 lots; only titles suggesting volume (large/huge/boxes/bins/pallet etc.) were opened. Generic "Book lot" titles with no size were skipped.
+- 332062958 | Miscellaneous book pallet | Rossville, GA | 2026-11-26 | seen 2026-11-22
+- 332352362, 332352363, 332352365, 332352366, 332352368, 332352369, 332352372, 332352373, 332352375, 332352376 | Pallets of school novels, novels and textbooks (Jefferson County surplus) | Kearneysville, WV | 2026-12-04 | seen 2026-11-22
+- ignored (no stated size, one box, or specialty): 331527857/331527861/331527862/331527867 Thorntown IN, 330138829 Plymouth OH, 330904848 Sullivan IL, 331750782 Cabool MO, 331820980 Livingston TN, 331887638 Yukon OK, 331912674 Rhome TX, 332220621 Manitowoc WI, 332398858 Kinston NC, 332446632 Savona NY, 332530843 Mulberry AR, 332608008 Wagoner OK, 332204530 Humeston IA, 331329069 Butler PA (90 copies one title), 332404690/332404693/332404701 Fort Recovery OH (gun/engine books), 332437152 (doll reference), 331852754, 331833391 | 2026-12-19 | seen 2026-11-22
+- note 2026-11-22: local "books" 150 mi all 1,301 lots screened (UI pages of 100); local "pallet books" 300 mi: 0 lots; "pallet of books" 18 lots; "lot of books" 8,415 lots, first ~1,934 screened by title (server pages of 25).
+- 332129286 | Three totes full of miscellaneous books and magazines | Clinton, IL | 2026-12-08 | seen 2026-11-23
+- ignored (no stated size, specialty, small or Canada): 332404691/332404692/332404694/332404697 Fort Recovery OH (gun books), 332509567 Joshua TX, 332594292 and 332593943 Berry Mills NB, 332623922 Myrtle Beach SC, 332150223 Richmond KY (travel), 331745963 Kuna ID, 331707266 Roland AR, 332194942 Montgomery PA (Stephen King), 332446224 (11 books), 332009930 Bellingham WA, 330631193 Hagerstown MD (one crate), local 331833344/331833342/331833350 Sylmar CA and 331852718/332437132 Banning CA (small collectible/craft lots) | 2026-12-17 | seen 2026-11-23
+- note 2026-11-23: local "books" 150 mi all 1,246 lots screened; local "pallet books" 300 mi: 0 lots; "pallet of books" 19 lots (all seen); "lot of books" 8,193 lots, first 1,889 screened by title (UI pages of 100).
+- 332435044 | Huge lot of Books (qty not stated, shipping offered) | St Louis, MO | 2026-11-30 | seen 2026-11-25
+- 332720226, 332720233 | Large Lot Mixed Paperback Books (qty not stated, shipping offered) | Union City, PA | 2026-11-26 | seen 2026-11-25
+- ignored (no stated size, one tote, specialty or Canada): 332317708 and 332763250 Brantford ON, 330580222 Mount Vernon KY, 331553169 Evansville IN, 333040858 Jefferson City TN, 333048310 Greece NY, 332760308 Lockwood NY cookbooks, 332748178 Chattanooga TN (closed 11/25), 332133942 crochet books, 331367932, 332474449, 330631099, 332204682, local Sylmar CA 333005908-333006316 and 333006259 (box lots of art/literature books), 333006739 Montebello CA (12 textbooks) | 2026-12-13 | seen 2026-11-25
+- note 2026-11-25: local "books" 150 mi all 1,180 lots screened; local "pallet books" 300 mi: 0 lots; "pallet of books" 21 lots; "lot of books" 7,123 lots, first 1,500 screened by title (UI pages of 100).
+- 333170147 | Large lot of Books (qty not stated, Estate Auctions 411) | Pahrump, NV | 2026-12-17 | seen 2026-11-27
+- 333112057, 333112223 | PALLET OF BOOKS; PALLET OF ANTIQUE BOOKS & TRUNKS (shipping via All In Shipping) | Belleville, IL | 2026-11-28 | seen 2026-11-27
+- 332983556 | Large Lot of Random Books (qty not stated, shipping available) | Clearfield, UT | 2026-12-09 | seen 2026-11-27
+- 332939213, 332939214 | Large book lot (qty not stated, estate) | Lorain, OH | 2026-12-05 | seen 2026-11-27
+- ignored (no stated size, mixed, one box or Canada): 333327443 Strathroy ON, 332306713 Westminster MD, 333129391 Forney TX (books + comics), 332885740, 333260995 (32 books), 332919660 (19), 333067900/333067752/332466323/332345251/331301468 (single box lots), 331367935/331367938 sci-fi collections, 333055862 coloring books, 333186355 coloring books | 2026-12-17 | seen 2026-11-27
+- note 2026-11-27: local "books" 150 mi all 1,225 lots screened (13 pages of 100); local "pallet books" 300 mi: no matches; "pallet of books" 27 lots; "lot of books" 9,554 lots, first 1,500 screened by title.
+- 333024455, 333024456, 333024457 | Huge lot of books - see pics (qty not stated, Workmans Auction, seller ships) | Sheridan, AR | 2026-12-13 | seen 2026-11-29
+- 332052155 | Large Assorted Fiction and Non-Fiction Book Lot (qty not stated, Claridge) | Jasper, IN | 2026-12-29 | seen 2026-11-29
+- ignored (no stated size, small, mixed or Canada): 333423914 Brantford ON, 333240787 Port Huron MI (11 books), 331367479/331368116/331368121/331367925/331367933/331368127/332306906/332307210 Westminster MD (collection lots), 333402129 Taylorsville NC (atlas + dictionary), 333202483 Francisco IN (books + DVDs), 333068007, 333204016, 333417183, 333362100, 331552161, 333101382/333101620/333101895 (mixed estate), comic lots 332813376/333327410/333068268/333571739/331368095/331788655/330760048, 333563226, local 333104627 (30 pc) and 333104659 (stamps) | 2026-12-29 | seen 2026-11-29
+- note 2026-11-29: local "books" 150 mi all 1,170 lots screened (12 pages of 100); local "pallet books" 300 mi: no matches; "pallet of books" 31 lots (none new); "lot of books" 10,000 lots (display cap), first 1,500 screened by title.
+- 333897839, 333897842, 333897843 | Large lot of kids books (qty not stated, Hamish LLC, shipping available) | Jacksonville, AR | 2026-12-07 | seen 2026-12-01
+- 333660405 | Large assorted hardcover and paperback book lot (qty not stated, Knight Auction) | Lebanon, MO | 2026-12-06 | seen 2026-12-01
+- 332051938 | Large Assorted Fiction and Thriller Books (qty not stated, Claridge) | Jasper, IN | 2026-12-29 | seen 2026-12-01
+- 333570799 | Big lot of children's books (qty not stated, Huff's) | Randleman, NC | 2026-12-13 | seen 2026-12-01
+- 333812704 | Large lot children's books (qty not stated, Keith Auctions) | Macungie, PA | 2026-12-08 | seen 2026-12-01
+- 333790644 | Book box lot, large collection of assorted books (qty not stated) | Metamora, MI | 2026-12-05 | seen 2026-12-01
+- 333690098 | Large Assorted Hardcover and Paperback Book Lot (qty not stated, pickup only) | Hagerstown, MD | 2026-12-08 | seen 2026-12-01
+- 333667031 | Large Lot of Assorted Antique Hardcover Books (1860s-1900s, qty not stated) | Lansford, PA | 2026-12-04 | seen 2026-12-01
+- ignored (Canada, no size, mixed, specialty or small): 333833777 Indian Head SK (pallet, no US shipping), 333613451 Weslaco TX (books and bowl), 330789352 Tucson AZ (religious collection), 333692650 Concord Twp OH (Awake! volumes), 333661481 Lebanon MO (books + toys), 333832365 Lebanon TN, 333402133 Taylorsville NC (Chiltons), 333711222 and 333711164 (quilting/crochet), 333859692 and 333613431 (cookbooks), 333613010, 332904525/332904527/332904550/332221913 (Big Little Books), 333362100 (3 books), 333592040/333724523/333571739/332026957 (comics), 333766958 (single signed book), local 333104784 and 333323616 (shelves) | 2026-12-29 | seen 2026-12-01
+- note 2026-12-01: local "books" 150 mi all 1,163 lots screened (12 pages of 100); local "pallet books" 300 mi: no matches; "pallet of books" 29 lots; "lot of books" 8,702 lots, first 1,500 screened by title.
+- 334171161 | PALLET OF BOOKS (Adam's Auction, shipping available) | Belleville, IL | 2026-12-05 | seen 2026-12-04
+- 334353574, 334353870 | LARGE BOOK LOT; HUGE LOT OF BOOKS antique/yearbooks (qty not stated) | Seatonville, IL | 2026-12-10 | seen 2026-12-04
+- 333994223, 333994325 | Large lots of vintage children's/youth books (qty not stated, estate bookshelves) | Anacortes, WA | 2026-12-11 | seen 2026-12-04
+- 334498570 | Large Assorted Hardcover and Paperback Book Lot (qty not stated, TexMAX) | Houston, TX | 2026-12-10 | seen 2026-12-04
+- ignored (no stated size, small, specialty or box lots): local 334067178-334067371 Sylmar CA (Orrill's box lots, ~15 lb), 333726746/333726747 (3-4 books), 333018626/333018684/333018685 Stroudsburg PA (antique lots), 333425784 Spring Brook PA, 333700709/334595262/334595515/334595589/334595784/334596378 Westminster MD, 333988784 Florissant MO, 334096108 Spring TX (media mix), 334287277 Port Huron MI (11 books), 334162836-334163540 Montgomery AL (estate lots, no size), 334183705/334183719 Las Vegas NV (no size), 334273725 and 333980986 (one box), 334441393 (2 books), 333680090 etc. (handbags) | 2026-12-16 | seen 2026-12-04
+- note 2026-12-04: local "books" 150 mi all 1,290 lots screened (13 pages of 100); local "pallet books" 300 mi: no book lots; "pallet of books" 19 lots; "lot of books" 10,000 lots (display cap), first 1,500 screened by title (1,323 unique).
+- 334696686 | LARGE LOT OF COLLECTOR BOOKS (qty not stated, One Stop Auction Shop, shipping available) | Lebanon, IN | 2026-12-13 | seen 2026-12-05
+- 334707116 | Lot of assorted books - all (qty not stated, Workmans Auction, Hill estate #2, shipping available) | Little Rock, AR | 2026-12-27 | seen 2026-12-05
+- ignored (box lots, shelf lots, specialty, small or Canada): 330286584/591/592/593/594/595/631/636/638 and 334523219 Stroudsburg PA, 330360605 Charleston SC, 330844380/381, 331759558/563/626, 331834053, 334294864 Danville VA, 330844393 Lexington TX, 331834049 Hutto TX, 331788870 San Andreas CA, 331928100 Hannibal MO, 332051939 Jasper IN, 332175647/648 and 334211111 Sulphur Springs AR, 332404689 Fort Recovery OH, 332466318, 333401138/139/140, 333803675 Taylorsville NC, 332621649/837 Gilmer TX, 332639854/867/921/923/934/935/939/942/945/952 Palmetto Bay FL, 332876965 Dayton IA, 332938384/858 Lorain OH, 332957008/009/011/012 Denfield ON, 333068566 Milton PA, 333074162 Sibley IA, 333175681/695 Evansville IN, 333199597 Redfield IA, 334074744 Redfield IA, 333259516 Franklin TN, 333260926 Arlington TX, 333308061 and 334445555/562 Oakbank MB, 333346551/714 Ephrata PA, 333397148 Rhinelander WI, 333461829 St. Elmo IL, 333668831 Monticello AR, 333673091 Tyaskin MD, 333678047 Milton KY, 333700060 Westminster MD, 333700954 Francisco IN, 334664508 Francisco IN, 333707045 Belvidere IL, 333859603 Loves Park IL, 333708636 Mount Holly NC, 333712800/849/864/970 and 333713028 Joplin MO, 333736551 Geary OK, 333774066 Kilmarnock VA, 333864189 Kentland IN, 333994391 and 334277546/547 Anacortes WA, 334005817/822 Alexander NY, 334031468/582 Mtn Grove MO, 334052279 Selinsgrove PA, 334063775 Orangeville ON, 334098687 Topeka KS, 334104131 Bluffton SC, 334162725/771/984/998/999, 334163144/145/290/374/375/380/383 Montgomery AL (estate shelf lots, no size), 334175192/357 Indiana PA, 334185208/248/254 Mesa AZ, 334203416 Anderson IN, 334222922 Holly MI, 334248997 Otley IA, 334272880 Caseyville IL, 334281393/403 Wilmington NC, 334287099/276/358/391 Port Huron MI, 334298691 Hahira GA, 334366797/799/802/866 Glen Rock PA, 334391869 Clinton IL, 334404454/456 Cottonwood Falls KS, 334431810 Warfordsburg PA, 334521731/978 Annville PA, 334702216 Pulaski TN | 2026-12-27 | seen 2026-12-05
+- note 2026-12-05: local "books" 150 mi all 1,289 lots screened (13 pages of 100, 1,277 unique), none bulk; local "pallet books" 300 mi: 1 lot (household); "pallet of books" 24 lots (none new); "lot of books" 10,000 lots (display cap), first 1,500 screened by title (1,284 unique).
+- 334713957 | Large Assorted Hardcover and Paperback Book Lot (qty not stated, Winning Bid Auctions, shipping available) | Olympia, WA | 2026-12-13 | seen 2026-12-07
+- 333994329 | Large Lot of VTG Childrens Books (one bookcase, qty not stated, shipping available) | Anacortes, WA | 2026-12-11 | seen 2026-12-07
+- 334900727 | Large Lot of Non-Fiction Books (qty not stated, Moon Auction Group, shipping via The Mailroom) | Stamping Ground, KY | 2026-12-13 | seen 2026-12-07
+- ignored (comics, shelf sections, specialty or small): local 334906521/334906615/334906542/334906566/334906554/334906494/334906486/334906572/334906621/334906473/334906520/334906606/334906627/334906480 (single boxes of comics/graphic novels), 333346700/333346630 Ephrata PA (shelf sections), 334791481 (shelf of books), 334904935, 334274557 (song books), 333711177/333711125 (gardening/quilting), 334421351/334623182/334182988/333425763/333425764/333425766 (comics), 334295490 (Wicca), 334224959, 334022920, 332028981, 333420611, 333509332, 334222389, 334049989, 332998665, 333980589, 334700565 | 2026-12-31 | seen 2026-12-07
+- note 2026-12-07: local "books" 150 mi all 241 lots screened (3 pages of 100), none bulk; local "pallet books" 300 mi: 1 lot (household); "pallet of books" 35 lots (none new); "lot of books" 9,306 lots, first 1,500 screened by title.
+
+## Municibid
+- ignored (small): 87080833 Crispin (27 copies) | Hummelstown, PA | 2026-11-23 | seen 2026-11-12
+- note 2026-11-25: Books category had 0 active listings.
+- note 2026-11-27: Books category had 0 active listings.
+- note 2026-11-29: Books category had 0 active listings.
+- note 2026-12-01: Books category had 0 active listings.
+- note 2026-12-04: Books category had 0 active listings.
+- note 2026-12-05: Books category had 0 active listings.
+- note 2026-12-07: Books category had 1 active listing (welding literature, Ebensburg PA), not a book lot.
+
+## Direct Liquidation (listing URL or lot number)
+- note 2026-11-19 pm: "books" 12 pages (383 titles) and "target books" 12 pages: no Books category and no Target vendor in any title.
+- note 2026-11-19: "books" search = 12 pages (443 listings), none with Books in the title and none from Target; "target books" returned the same 12 pages.
+- note 2026-11-15: "books" search = 11 pages, no lot listed Books among its categories and none from Target. "target books" returned the same listings as "books" (search term appears to be ignored).
+- note 2026-11-23: "books" 12 pages (445 rows; page 2+ drops the search term): no Books category, no Target vendor. "target books" returned a single Walmart truckload.
+- note 2026-11-25: "books" returned 29 listings on one page (page 2 empty); "target books" returned 2. No Books category and no Target vendor.
+- note 2026-11-22: "books" and "target books" both 12 pages (361 unique titles, same listings; search term ignored). No Books category and no Target vendor in any title.
+- note 2026-11-27: "books" 24 listings on one page; "target books" 2 truckloads. No Books category and no Target vendor.
+- note 2026-11-29: "books" 19 pages (~731 listings, search term ignored) all read: no Books category, no Target vendor (only Bookcases furniture). "target books" returned the same 19 pages.
+- note 2026-12-01: "books" 34 listings on one page; "target books" 3 truckloads. No Books category and no Target vendor.
+- note 2026-12-04: "books" 17 listings on one page (furniture, Walmart mixed pallets, truckloads); "target books" 1 truckload. No Books category and no Target vendor.
+- note 2026-12-05: "books" 17 listings on one page (Walmart/outdoor-retailer truckloads, Ameriwood furniture pallets, Walmart mixed pallets); "target books" 1 truckload. No Books category and no Target vendor. No cookie banner appeared.
+- note 2026-12-07: "books" 15 listings on one page (Walmart/outdoor-retailer truckloads, Ameriwood furniture pallets, Walmart mixed pallets); "target books" 1 truckload. No Books category and no Target vendor. No cookie banner appeared.
