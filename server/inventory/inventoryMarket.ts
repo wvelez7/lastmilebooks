@@ -1,12 +1,18 @@
-import { ebayListings, ebayRepricer, repricerListings } from "@shared/schema";
-import type { InventoryItem } from "@shared/schema";
-import type { InventoryItemWithMarket, LowestOffer } from "@shared/inventoryMarket";
-import { eq } from "drizzle-orm";
+import { toIsbn13 } from "@shared/profit";
+import { effectiveMin } from "@shared/ebayRepricer";
+import { effectiveMinMax } from "@shared/repricer";
+import type { AmazonSide, EbaySide, InventoryListing, InventoryListingsResponse, LowestOffer } from "@shared/inventoryMarket";
 import { db } from "../storage";
-import { getSettings as ebayRepricerSettings } from "./ebayRepricer";
+import { ebayListings } from "@shared/schema";
+import { inventoryStore } from "./store";
+import * as ebayRepricer from "./ebayRepricer";
+import * as repricer from "./repricer";
+import { matchCrossListed } from "./profit";
+import { listingStatus as ebayListingStatus } from "./listings";
 
-// Adds listing date, prices and the cheapest competing copy to each inventory
-// book, from what the eBay listing refresh and the two repricers stored.
+// Every book listed on eBay or Amazon (self-shipped), one line per book, for the
+// inventory page: prices, the repricers' min/max, links, and the cheapest other
+// copy either repricer found.
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
@@ -16,49 +22,118 @@ function earliest(...dates: (string | null | undefined)[]): string | null {
   return known.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b));
 }
 
-function latest(...dates: (string | null | undefined)[]): string | null {
-  const known = dates.filter((d): d is string => Boolean(d));
-  return known.length ? known.reduce((a, b) => (a >= b ? a : b)) : null;
+function cheapest(offers: LowestOffer[]): LowestOffer | null {
+  if (offers.length === 0) return null;
+  const best = offers.reduce((a, b) => (b.price < a.price ? b : a));
+  return { ...best, price: round(best.price) };
 }
 
-export function withMarket(items: InventoryItem[]): InventoryItemWithMarket[] {
-  const listings = new Map(db.select().from(ebayListings).all().map((l) => [l.itemId, l]));
-  const ebayChecks = new Map(db.select().from(ebayRepricer).all().map((r) => [r.itemId, r]));
-  const amazonRows = new Map(
-    db.select().from(repricerListings).where(eq(repricerListings.active, true)).all().map((r) => [r.sku, r]),
+export function listInventory(): InventoryListingsResponse {
+  const now = Date.now();
+  const ebaySettings = ebayRepricer.getSettings();
+  const amazonSettings = repricer.getSettings();
+  const startedAt = new Map(
+    db.select({ itemId: ebayListings.itemId, startedAt: ebayListings.startedAt }).from(ebayListings).all().map((r) => [r.itemId, r.startedAt]),
   );
-  const shippingEstimate = ebayRepricerSettings().shippingEstimate;
 
-  return items.map((item) => {
-    const listing = item.ebayItemId ? listings.get(item.ebayItemId) : undefined;
-    const check = item.ebayItemId ? ebayChecks.get(item.ebayItemId) : undefined;
-    const amazon = amazonRows.get(item.amazonSku ?? item.sku);
+  const ebayRows = ebayRepricer.listListings(); // in stock only
+  const amazonRows = repricer.listListings(); // active, self-shipped
 
+  const pairs = matchCrossListed(
+    amazonRows.map((l) => ({ sku: l.sku, isbn: toIsbn13(l.asin) ?? toIsbn13(l.sku) })),
+    ebayRows.map((l) => ({ itemId: l.itemId, sku: l.sku, isbn: l.isbn ?? (l.sku ? toIsbn13(l.sku) : null) })),
+    inventoryStore
+      .listItems()
+      .filter((i) => i.amazonSku && i.ebayItemId)
+      .map((i) => ({ amazon: i.amazonSku!, ebay: i.ebayItemId! })),
+  );
+  const amazonFor = new Map(pairs.map((p) => [p.ebay, p.amazon]));
+  const paired = new Set(pairs.map((p) => p.amazon));
+  const amazonBySku = new Map(amazonRows.map((a) => [a.sku, a]));
+
+  const toAmazon = (a: (typeof amazonRows)[number]): { side: AmazonSide; offers: LowestOffer[] } => {
+    const range = effectiveMinMax(a, amazonSettings, now);
     const offers: LowestOffer[] = [];
-    if (check?.ebayPrice != null) {
-      offers.push({ price: check.ebayPrice, where: "eBay", label: check.ebayLabel, url: check.ebayUrl });
-    }
-    if (check?.amazonPrice != null) {
-      offers.push({ price: check.amazonPrice, where: "Amazon", label: check.amazonLabel, url: null });
-    }
-    if (amazon?.competitorPrice != null) {
-      offers.push({ price: amazon.competitorPrice, where: "Amazon", label: amazon.competitorLabel, url: null });
-    }
-    const lowest = offers.length ? offers.reduce((a, b) => (b.price < a.price ? b : a)) : null;
-
-    const ebayPrice = listing?.price ?? null;
-    const ebayShipping = listing?.shipping ?? null;
+    if (a.competitorPrice !== null) offers.push({ price: a.competitorPrice, where: "Amazon", label: a.competitorLabel, url: null });
     return {
-      ...item,
-      market: {
-        listedAt: earliest(listing?.startedAt, amazon?.openedAt),
-        ebayPrice,
-        ebayShipping,
-        amazonPrice: amazon?.price ?? null,
-        ebayTotal: ebayPrice == null ? null : round(ebayPrice + (ebayShipping ?? shippingEstimate)),
-        lowest: lowest && { ...lowest, price: round(lowest.price) },
-        checkedAt: latest(check?.checkedAt, amazon?.checkedAt),
+      side: {
+        sku: a.sku,
+        asin: a.asin,
+        url: `https://www.amazon.com/dp/${encodeURIComponent(a.asin)}`,
+        price: a.price,
+        total: round(a.price + (a.myShipping ?? amazonSettings.myShipping)),
+        quantity: a.quantity,
+        min: round(range.min),
+        max: round(range.max),
+        minMaxSource: range.source,
+        allowedMin: a.amazonMin,
+        allowedMax: a.amazonMax,
+        hasBuyBox: a.hasBuyBox,
+        buyBoxPrice: a.buyBoxPrice,
+        listedAt: a.openedAt,
+        status: a.status,
+        checkedAt: a.checkedAt,
       },
+      offers,
     };
-  });
+  };
+
+  const listings: InventoryListing[] = [];
+  for (const e of ebayRows) {
+    const min = effectiveMin(e, ebaySettings);
+    const ebay: EbaySide = {
+      itemId: e.itemId,
+      sku: e.sku,
+      url: e.url ?? `https://www.ebay.com/itm/${e.itemId}`,
+      price: e.price,
+      shipping: e.shipping,
+      total: round(e.price + (e.shipping ?? ebaySettings.shippingEstimate)),
+      quantity: e.quantity,
+      min: round(min.min),
+      minSource: min.source,
+      max: null,
+      listedAt: startedAt.get(e.itemId) ?? null,
+      status: e.status,
+      checkedAt: e.checkedAt,
+    };
+    const offers: LowestOffer[] = [];
+    if (e.ebayPrice !== null) offers.push({ price: e.ebayPrice, where: "eBay", label: e.ebayLabel, url: e.ebayUrl });
+    if (e.amazonPrice !== null) offers.push({ price: e.amazonPrice, where: "Amazon", label: e.amazonLabel, url: null });
+    const amazonSku = amazonFor.get(e.itemId);
+    const a = amazonSku ? amazonBySku.get(amazonSku) : undefined;
+    const amazon = a ? toAmazon(a) : null;
+    listings.push({
+      key: `ebay:${e.itemId}`,
+      title: e.title,
+      isbn: e.isbn,
+      condition: e.condition,
+      imageUrl: e.imageUrl,
+      listedAt: earliest(ebay.listedAt, amazon?.side.listedAt),
+      ebay,
+      amazon: amazon?.side ?? null,
+      lowest: cheapest([...offers, ...(amazon?.offers ?? [])]),
+    });
+  }
+  for (const a of amazonRows) {
+    if (paired.has(a.sku)) continue;
+    const amazon = toAmazon(a);
+    listings.push({
+      key: `amazon:${a.sku}`,
+      title: a.title,
+      isbn: toIsbn13(a.asin) ?? toIsbn13(a.sku),
+      condition: a.condition,
+      imageUrl: null,
+      listedAt: amazon.side.listedAt,
+      ebay: null,
+      amazon: amazon.side,
+      lowest: cheapest(amazon.offers),
+    });
+  }
+
+  return {
+    listings,
+    ebayShippingEstimate: ebaySettings.shippingEstimate,
+    ebayAt: ebayListingStatus().refreshedAt,
+    amazonAt: repricer.listingsRefreshedAt(),
+  };
 }

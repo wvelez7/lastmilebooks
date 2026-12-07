@@ -28,7 +28,8 @@ import * as repricer from "./repricer";
 import * as amazonReinstate from "./amazonReinstate";
 import * as amazonOffers from "./amazonOffers";
 import * as ebayRepricer from "./ebayRepricer";
-import { withMarket } from "./inventoryMarket";
+import { listInventory } from "./inventoryMarket";
+import { priceInputSchema } from "@shared/inventoryMarket";
 import { ebayRepricerSettingsSchema, priceChangeSchema } from "@shared/ebayRepricer";
 import * as profit from "./profit";
 import { profitSettingsSchema } from "@shared/profitReport";
@@ -64,9 +65,34 @@ export function registerInventoryRoutes(app: Express) {
         ebayApp: ebay.ebayAppConfigured(),
         ebay: ebay.ebayConnected(),
       },
-      items: withMarket(inventoryStore.listItems()),
+      items: inventoryStore.listItems(),
       events: inventoryStore.listEvents(),
     });
+  });
+
+  // Every book listed on eBay or Amazon, one line per book (inventory page).
+  app.get("/api/inventory/listings", requireAdmin, (_req, res) => {
+    res.json(listInventory());
+  });
+
+  // A price typed in by hand on the inventory page.
+  app.put("/api/inventory/listings/ebay/:itemId/price", requireAdmin, async (req, res) => {
+    const parsed = priceInputSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Enter a price from $0.99 to $10,000" });
+    const [result] = await ebayRepricer.applyPrices([{ itemId: String(req.params.itemId), price: parsed.data.price }]);
+    if (!result.ok) return res.status(400).json({ error: result.error ?? "eBay didn't take the price" });
+    res.json({ price: result.price });
+  });
+
+  app.put("/api/inventory/listings/amazon/:sku/price", requireAdmin, async (req, res) => {
+    const parsed = priceInputSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Enter a price from $0.99 to $10,000" });
+    try {
+      await repricer.setPriceByHand(String(req.params.sku), parsed.data.price);
+      res.json({ price: parsed.data.price });
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
   });
 
   // Add or edit a book, then push its quantity everywhere it's listed.

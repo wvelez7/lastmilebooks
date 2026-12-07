@@ -1,7 +1,8 @@
-import type { InventoryItem } from "./schema";
+import { z } from "zod";
 
-// What the inventory page (/#/inventory) shows next to each book: when it was
-// listed, what it's priced at, and the cheapest other copy the repricers found.
+// The inventory page (/#/inventory): every book listed on eBay or Amazon (books
+// you ship yourself), one line per book. A book on both is matched by a link
+// on the sync, the same SKU, or the same ISBN.
 
 export interface LowestOffer {
   price: number; // what the buyer pays, shipping included
@@ -10,16 +11,59 @@ export interface LowestOffer {
   url: string | null;
 }
 
-export interface InventoryMarket {
-  listedAt: string | null; // the earliest listing date we know, eBay or Amazon
-  ebayPrice: number | null;
-  ebayShipping: number | null; // null = calculated shipping
-  amazonPrice: number | null;
-  // Your eBay price plus shipping (your shipping estimate when it's calculated),
-  // to compare with lowest.price.
-  ebayTotal: number | null;
-  lowest: LowestOffer | null;
-  checkedAt: string | null; // when a repricer last looked
+export interface EbaySide {
+  itemId: string;
+  sku: string | null;
+  url: string;
+  price: number;
+  shipping: number | null; // null = calculated shipping
+  total: number; // price plus shipping (the estimate when calculated)
+  quantity: number;
+  min: number; // the repricer's floor
+  minSource: "manual" | "listed" | "percent" | "default";
+  max: null; // the eBay repricer has no max
+  listedAt: string | null;
+  status: string | null; // the repricer's last word on it
+  checkedAt: string | null;
 }
 
-export type InventoryItemWithMarket = InventoryItem & { market: InventoryMarket };
+export interface AmazonSide {
+  sku: string;
+  asin: string;
+  url: string;
+  price: number;
+  total: number; // price plus the shipping Amazon charges the buyer
+  quantity: number;
+  min: number;
+  max: number;
+  minMaxSource: string;
+  // Seller Central's own limits; Amazon deactivates an offer priced outside them.
+  allowedMin: number | null;
+  allowedMax: number | null;
+  hasBuyBox: boolean;
+  buyBoxPrice: number | null;
+  listedAt: string | null;
+  status: string | null;
+  checkedAt: string | null;
+}
+
+export interface InventoryListing {
+  key: string; // "ebay:<item id>" or "amazon:<sku>"
+  title: string;
+  isbn: string | null;
+  condition: string | null;
+  imageUrl: string | null;
+  listedAt: string | null; // the earlier of the two
+  ebay: EbaySide | null;
+  amazon: AmazonSide | null;
+  lowest: LowestOffer | null; // cheapest other copy on either marketplace
+}
+
+export interface InventoryListingsResponse {
+  listings: InventoryListing[];
+  ebayShippingEstimate: number; // added to an eBay price with calculated shipping
+  ebayAt: string | null;
+  amazonAt: string | null;
+}
+
+export const priceInputSchema = z.object({ price: z.number().min(0.99).max(10000) });

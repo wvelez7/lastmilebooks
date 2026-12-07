@@ -490,6 +490,45 @@ export function listChanges(limit = 300): RepricerChange[] {
   return db.select().from(repricerChanges).orderBy(desc(repricerChanges.id)).limit(limit).all();
 }
 
+// A price typed in by hand (inventory page). Checked against Seller Central's
+// min/max first, since Amazon deactivates an offer priced outside them. The new
+// price becomes the book's listed price, so "never go below the price I listed
+// it at" holds it from now on.
+export async function setPriceByHand(sku: string, raw: number): Promise<void> {
+  const price = Math.round(raw * 100) / 100;
+  const row = db.select().from(repricerListings).where(eq(repricerListings.sku, sku)).get();
+  if (!row || !row.active) throw new Error("Not one of your active Amazon listings");
+  const state = await amazon.getListingState(sku);
+  if (state.minAllowed !== null && price < state.minAllowed) {
+    throw new Error(`Seller Central's minimum for this book is $${state.minAllowed.toFixed(2)}; Amazon would deactivate it below that`);
+  }
+  if (state.maxAllowed !== null && price > state.maxAllowed) {
+    throw new Error(`Seller Central's maximum for this book is $${state.maxAllowed.toFixed(2)}; Amazon would deactivate it above that`);
+  }
+  let error: string | null = null;
+  try {
+    await amazon.setOfferPrice(sku, price);
+  } catch (e) {
+    error = (e as Error).message;
+  }
+  db.insert(repricerChanges)
+    .values({ sku, title: row.title, oldPrice: row.price, newPrice: price, competitorPrice: row.competitorPrice, reason: "Changed by hand", error })
+    .run();
+  if (error) throw new Error(error);
+  db.update(repricerListings)
+    .set({
+      price,
+      firstPrice: price,
+      targetPrice: null,
+      status: "Changed by hand",
+      changedAt: new Date().toISOString(),
+      amazonMin: state.minAllowed,
+      amazonMax: state.maxAllowed,
+    })
+    .where(eq(repricerListings.sku, sku))
+    .run();
+}
+
 // null for both puts the book back on the automatic min/max.
 export function setMinMax(sku: string, min: number | null, max: number | null): RepricerListing | null {
   const row = db.select().from(repricerListings).where(eq(repricerListings.sku, sku)).get();
