@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { KeyboardEvent } from "react";
 import type { AmazonSide, EbaySide, InventoryListing, InventoryListingsResponse } from "@shared/inventoryMarket";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -120,22 +121,156 @@ function PriceEditor({
   );
 }
 
-function MinMax({ min, max, title }: { min: number; max: number | null; title?: string }) {
+const SOURCE_LABELS: Record<string, string> = {
+  manual: "set by you",
+  listed: "your listed price",
+  percent: "% under listed price",
+  new: "new-listing range",
+  file: "from SmartRepricer file",
+  default: "default",
+};
+
+type SaveMinMax = (min: number | null, max: number | null) => Promise<void>;
+
+// The repricer's min (and max, on Amazon), shown with where it comes from and
+// editable in place. Clearing a hand-set min/max puts the book back on the
+// automatic one.
+function MinMaxEditor({
+  min,
+  max,
+  source,
+  hasMax,
+  onSave,
+}: {
+  min: number;
+  max: number | null;
+  source: string;
+  hasMax: boolean;
+  onSave: SaveMinMax;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [minDraft, setMinDraft] = useState("");
+  const [maxDraft, setMaxDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const manual = source === "manual";
+
+  function start() {
+    setMinDraft(min.toFixed(2));
+    setMaxDraft(max === null ? "" : max.toFixed(2));
+    setEditing(true);
+  }
+
+  async function submit(nextMin: number | null, nextMax: number | null) {
+    setSaving(true);
+    try {
+      await onSave(nextMin, nextMax);
+      setEditing(false);
+    } catch {
+      // the toast says why; keep the drafts so it can be fixed
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!editing) {
+    return (
+      <div className="text-xs text-muted-foreground tabular-nums">
+        Min {money(min)}
+        {hasMax && <> · Max {money(max)}</>}{" "}
+        <span className="opacity-70">({SOURCE_LABELS[source] ?? source})</span>{" "}
+        <button type="button" className="underline hover:text-foreground" onClick={start}>
+          Edit
+        </button>
+      </div>
+    );
+  }
+
+  const minValue = Number(minDraft);
+  const maxValue = Number(maxDraft);
+  const valid =
+    minDraft.trim() !== "" &&
+    Number.isFinite(minValue) &&
+    minValue >= 0.99 &&
+    (!hasMax || (maxDraft.trim() !== "" && Number.isFinite(maxValue) && maxValue >= minValue));
+  const save = () => {
+    if (valid && !saving) void submit(Math.round(minValue * 100) / 100, hasMax ? Math.round(maxValue * 100) / 100 : null);
+  };
+  const keys = (e: KeyboardEvent) => {
+    if (e.key === "Enter") save();
+    if (e.key === "Escape") setEditing(false);
+  };
+
   return (
-    <div className="text-xs text-muted-foreground tabular-nums" title={title}>
-      Min {money(min)} · Max {max === null ? "none" : money(max)}
+    <div className="space-y-1 rounded border bg-muted/40 p-2 text-xs">
+      <div className="flex flex-wrap items-center gap-1">
+        <span className="w-7 text-muted-foreground">Min</span>
+        <Input
+          aria-label="Min price"
+          className="h-7 w-20 px-2 text-xs tabular-nums"
+          inputMode="decimal"
+          value={minDraft}
+          disabled={saving}
+          autoFocus
+          onChange={(e) => setMinDraft(e.target.value)}
+          onKeyDown={keys}
+        />
+      </div>
+      {hasMax && (
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="w-7 text-muted-foreground">Max</span>
+          <Input
+            aria-label="Max price"
+            className="h-7 w-20 px-2 text-xs tabular-nums"
+            inputMode="decimal"
+            value={maxDraft}
+            disabled={saving}
+            onChange={(e) => setMaxDraft(e.target.value)}
+            onKeyDown={keys}
+          />
+        </div>
+      )}
+      {hasMax && maxDraft.trim() !== "" && Number.isFinite(maxValue) && maxValue < minValue && (
+        <div className="text-destructive">The max is below the min.</div>
+      )}
+      <div className="flex flex-wrap gap-1 pt-1">
+        <Button size="sm" className="h-7 px-2 text-xs" disabled={!valid || saving} onClick={save}>
+          {saving ? "Saving…" : "Save"}
+        </Button>
+        <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={saving} onClick={() => setEditing(false)}>
+          Cancel
+        </Button>
+        {manual && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            disabled={saving}
+            onClick={() => void submit(null, null)}
+          >
+            Use automatic
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
 
-function EbayCell({ side, onSave }: { side: EbaySide; onSave: (p: number) => Promise<void> }) {
+function EbayCell({
+  side,
+  onSave,
+  onSaveMinMax,
+}: {
+  side: EbaySide;
+  onSave: (p: number) => Promise<void>;
+  onSaveMinMax: SaveMinMax;
+}) {
   return (
     <div className="space-y-1">
       <PriceEditor price={side.price} onSave={onSave} />
       <div className="text-xs text-muted-foreground">
         {side.shipping === null ? "+ calculated shipping" : `+ ${money(side.shipping)} shipping`}
       </div>
-      <MinMax min={side.min} max={null} title={`Min comes from: ${side.minSource}`} />
+      <MinMaxEditor min={side.min} max={null} source={side.minSource} hasMax={false} onSave={onSaveMinMax} />
       <a className="text-xs underline" href={side.url} target="_blank" rel="noreferrer">
         View on eBay
       </a>
@@ -143,7 +278,15 @@ function EbayCell({ side, onSave }: { side: EbaySide; onSave: (p: number) => Pro
   );
 }
 
-function AmazonCell({ side, onSave }: { side: AmazonSide; onSave: (p: number) => Promise<void> }) {
+function AmazonCell({
+  side,
+  onSave,
+  onSaveMinMax,
+}: {
+  side: AmazonSide;
+  onSave: (p: number) => Promise<void>;
+  onSaveMinMax: SaveMinMax;
+}) {
   const limits =
     side.allowedMin !== null || side.allowedMax !== null
       ? `Seller Central allows ${money(side.allowedMin)}–${money(side.allowedMax)}`
@@ -151,7 +294,7 @@ function AmazonCell({ side, onSave }: { side: AmazonSide; onSave: (p: number) =>
   return (
     <div className="space-y-1">
       <PriceEditor price={side.price} onSave={onSave} />
-      <MinMax min={side.min} max={side.max} title={`Min/max come from: ${side.minMaxSource}`} />
+      <MinMaxEditor min={side.min} max={side.max} source={side.minMaxSource} hasMax onSave={onSaveMinMax} />
       {limits && <div className="text-xs text-muted-foreground">{limits}</div>}
       <div className="flex flex-wrap items-center gap-2">
         <a className="text-xs underline" href={side.url} target="_blank" rel="noreferrer">
@@ -268,6 +411,24 @@ export default function InventoryListings({ api }: { api: Api }) {
     );
   }
 
+  async function saveMinMax(l: InventoryListing, side: "ebay" | "amazon", min: number | null, max: number | null) {
+    const url =
+      side === "ebay"
+        ? `/api/ebay-repricer/listings/${encodeURIComponent(l.ebay!.itemId)}/min`
+        : `/api/repricer/listings/${encodeURIComponent(l.amazon!.sku)}/minmax`;
+    try {
+      await api("PUT", url, side === "ebay" ? { min } : { min, max });
+      await load(); // the page works out the min/max that now applies
+      toast({
+        title: min === null ? "Back on the automatic min/max" : `${side === "ebay" ? "eBay" : "Amazon"} min/max saved`,
+        description: "The repricer uses it from its next run.",
+      });
+    } catch (e) {
+      toast({ title: "Min/max not saved", description: (e as Error).message, variant: "destructive" });
+      throw e;
+    }
+  }
+
   async function savePrice(l: InventoryListing, side: "ebay" | "amazon", price: number) {
     const url =
       side === "ebay"
@@ -333,7 +494,8 @@ export default function InventoryListings({ api }: { api: Api }) {
         </div>
         <p className="text-xs text-muted-foreground">
           Amazon lists only books you ship yourself. A price you type here goes live right away and becomes the book's
-          listed price; the repricers keep working from it. Min and max are the repricers' limits.
+          listed price; the repricers keep working from it. Min and max are the repricers' limits; edit them to set your own,
+          or use automatic to go back.
         </p>
       </CardHeader>
       <CardContent className="overflow-x-auto">
@@ -373,14 +535,22 @@ export default function InventoryListings({ api }: { api: Api }) {
                 </td>
                 <td className="py-3 pr-3">
                   {l.ebay ? (
-                    <EbayCell side={l.ebay} onSave={(p) => savePrice(l, "ebay", p)} />
+                    <EbayCell
+                      side={l.ebay}
+                      onSave={(p) => savePrice(l, "ebay", p)}
+                      onSaveMinMax={(min) => saveMinMax(l, "ebay", min, null)}
+                    />
                   ) : (
                     <span className="text-muted-foreground">Not listed</span>
                   )}
                 </td>
                 <td className="py-3 pr-3">
                   {l.amazon ? (
-                    <AmazonCell side={l.amazon} onSave={(p) => savePrice(l, "amazon", p)} />
+                    <AmazonCell
+                      side={l.amazon}
+                      onSave={(p) => savePrice(l, "amazon", p)}
+                      onSaveMinMax={(min, max) => saveMinMax(l, "amazon", min, max)}
+                    />
                   ) : (
                     <span className="text-muted-foreground">Not listed</span>
                   )}
