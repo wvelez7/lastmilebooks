@@ -74,7 +74,7 @@ interface Summary {
     units: number;
     outOfStock: number;
     linked: { whatnot: number; ebay: number; amazon: number };
-    listings: { amazon: number; ebay: number; amazonAt: string | null; ebayAt: string | null };
+    listings: { amazon: number; ebay: number; onBoth: number; amazonAt: string | null; ebayAt: string | null };
     sources: OrderSource[];
     errors24h: number;
     lastError: { message: string; createdAt: string } | null;
@@ -433,12 +433,19 @@ function InventoryTile({ inv }: { inv: Summary["inventory"] }) {
   return (
     <Tile href="/inventory" title="Inventory" icon={Boxes} footer={`Last sync activity ${ago(inv.lastEventAt)}`}>
       <div className="grid grid-cols-2 gap-3">
-        <Big value={(inv.listings.amazon + inv.listings.ebay).toLocaleString()} label="listings" />
+        {/* A book on both marketplaces counts once. */}
+        <Big
+          value={(inv.listings.amazon + inv.listings.ebay - (inv.listings.onBoth ?? 0)).toLocaleString()}
+          label="books listed"
+        />
         <Big value={inv.books.toLocaleString()} label="books synced" />
       </div>
       <div className="space-y-1">
         <Line label="Amazon listings" value={inv.listings.amazon.toLocaleString()} />
         <Line label="eBay listings" value={inv.listings.ebay.toLocaleString()} />
+        {(inv.listings.onBoth ?? 0) > 0 && (
+          <Line label="On both (counted once)" value={inv.listings.onBoth.toLocaleString()} />
+        )}
         {inv.outOfStock > 0 && <Line label="Synced at 0 quantity" value={inv.outOfStock.toLocaleString()} />}
       </div>
       <div className="flex flex-wrap gap-1.5">

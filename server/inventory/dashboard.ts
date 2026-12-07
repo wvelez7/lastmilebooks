@@ -142,6 +142,7 @@ export async function dashboardSummary() {
     listings: {
       amazon: listed.items.filter((i) => i.platform === "amazon").length,
       ebay: listed.items.filter((i) => i.platform === "ebay").length,
+      onBoth: listed.crossListed.length, // one book on both, counted once in the total
       amazonAt: listed.amazonAt,
       ebayAt: listed.ebayAt,
     },
