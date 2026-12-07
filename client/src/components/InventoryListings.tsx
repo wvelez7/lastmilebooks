@@ -380,7 +380,6 @@ function LowestCell({ l, onMatch }: { l: InventoryListing; onMatch: () => Promis
     const checked = l.ebay?.checkedAt || l.amazon?.checkedAt;
     return <span className="text-muted-foreground">{checked ? "No other copies" : "Not checked yet"}</span>;
   }
-  const label = `${l.lowest.where}${l.lowest.label ? ` ${l.lowest.label}` : ""}`;
   const vs = (name: string, total: number | undefined) => {
     if (total === undefined) return null;
     const gap = total - l.lowest!.price;
@@ -392,14 +391,35 @@ function LowestCell({ l, onMatch }: { l: InventoryListing; onMatch: () => Promis
   };
   return (
     <div>
-      <span className="font-medium tabular-nums">{money(l.lowest.price)}</span>{" "}
-      {l.lowest.url ? (
-        <a className="text-xs text-muted-foreground underline" href={l.lowest.url} target="_blank" rel="noreferrer">
-          {label}
-        </a>
-      ) : (
-        <span className="text-xs text-muted-foreground">{label}</span>
-      )}
+      {(l.offers.length ? l.offers : [l.lowest]).map((o, i) => {
+        const text = (
+          <>
+            <span className={`tabular-nums ${i === 0 ? "font-medium" : "text-xs"}`}>{money(o.price)}</span>{" "}
+            <span className="text-xs">
+              {o.where}
+              {o.label ? ` ${o.label}` : ""}
+            </span>
+            {o.url && <span className="ml-0.5 text-[10px]">↗</span>}
+          </>
+        );
+        return (
+          <div key={o.where} className={i === 0 ? "" : "text-muted-foreground"}>
+            {o.url ? (
+              <a
+                className="underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                href={o.url}
+                target="_blank"
+                rel="noreferrer"
+                title={o.where === "Amazon" ? "Opens all offers for this book on Amazon" : "Opens this copy on eBay"}
+              >
+                {text}
+              </a>
+            ) : (
+              text
+            )}
+          </div>
+        );
+      })}
       {vs("eBay", l.ebay?.total)}
       {vs("Amazon", l.amazon?.total)}
       <MatchButton l={l} onMatch={onMatch} />

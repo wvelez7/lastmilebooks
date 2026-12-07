@@ -3,6 +3,7 @@ import { effectiveMin } from "@shared/ebayRepricer";
 import { effectiveMinMax } from "@shared/repricer";
 import type { AmazonSide, EbaySide, InventoryListing, InventoryListingsResponse, LowestOffer, MatchResult } from "@shared/inventoryMarket";
 import { matchMin, matchPrice } from "@shared/inventoryMarket";
+import { isbn10 } from "./ebayRepricer";
 import { db } from "../storage";
 import { ebayListings } from "@shared/schema";
 import { inventoryStore } from "./store";
@@ -21,6 +22,23 @@ function earliest(...dates: (string | null | undefined)[]): string | null {
   const known = dates.filter((d): d is string => Boolean(d) && !Number.isNaN(Date.parse(d!)));
   if (known.length === 0) return null;
   return known.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b));
+}
+
+// Amazon's "all offers" view for a book, where the cheapest seller is listed.
+const amazonOffersUrl = (asin: string) => `https://www.amazon.com/dp/${encodeURIComponent(asin)}?aod=1`;
+// eBay Buy It Now search for the ISBN, cheapest with shipping first, for when
+// the repricer didn't keep the cheapest listing's own link.
+const ebaySearchUrl = (isbn: string) =>
+  `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(isbn)}&LH_BIN=1&_sop=15`;
+
+// The cheapest copy on each marketplace, cheapest first.
+function perMarketplace(offers: LowestOffer[]): LowestOffer[] {
+  const best = new Map<string, LowestOffer>();
+  for (const o of offers) {
+    const b = best.get(o.where);
+    if (!b || o.price < b.price) best.set(o.where, o);
+  }
+  return Array.from(best.values()).map((o) => ({ ...o, price: round(o.price) })).sort((a, b) => a.price - b.price);
 }
 
 function cheapest(offers: LowestOffer[]): LowestOffer | null {
@@ -55,7 +73,9 @@ export function listInventory(): InventoryListingsResponse {
   const toAmazon = (a: (typeof amazonRows)[number]): { side: AmazonSide; offers: LowestOffer[] } => {
     const range = effectiveMinMax(a, amazonSettings, now);
     const offers: LowestOffer[] = [];
-    if (a.competitorPrice !== null) offers.push({ price: a.competitorPrice, where: "Amazon", label: a.competitorLabel, url: null });
+    if (a.competitorPrice !== null) {
+      offers.push({ price: a.competitorPrice, where: "Amazon", label: a.competitorLabel, url: amazonOffersUrl(a.asin) });
+    }
     return {
       side: {
         sku: a.sku,
@@ -98,10 +118,16 @@ export function listInventory(): InventoryListingsResponse {
       checkedAt: e.checkedAt,
     };
     const offers: LowestOffer[] = [];
-    if (e.ebayPrice !== null) offers.push({ price: e.ebayPrice, where: "eBay", label: e.ebayLabel, url: e.ebayUrl });
-    if (e.amazonPrice !== null) offers.push({ price: e.amazonPrice, where: "Amazon", label: e.amazonLabel, url: null });
     const amazonSku = amazonFor.get(e.itemId);
     const a = amazonSku ? amazonBySku.get(amazonSku) : undefined;
+    // The eBay repricer looks Amazon up by the ISBN-10, which is the book's ASIN.
+    const asin = a?.asin ?? (e.isbn ? isbn10(e.isbn) : null);
+    if (e.ebayPrice !== null) {
+      offers.push({ price: e.ebayPrice, where: "eBay", label: e.ebayLabel, url: e.ebayUrl ?? (e.isbn ? ebaySearchUrl(e.isbn) : null) });
+    }
+    if (e.amazonPrice !== null) {
+      offers.push({ price: e.amazonPrice, where: "Amazon", label: e.amazonLabel, url: asin ? amazonOffersUrl(asin) : null });
+    }
     const amazon = a ? toAmazon(a) : null;
     listings.push({
       key: `ebay:${e.itemId}`,
@@ -113,6 +139,7 @@ export function listInventory(): InventoryListingsResponse {
       ebay,
       amazon: amazon?.side ?? null,
       lowest: cheapest([...offers, ...(amazon?.offers ?? [])]),
+      offers: perMarketplace([...offers, ...(amazon?.offers ?? [])]),
     });
   }
   for (const a of amazonRows) {
@@ -128,6 +155,7 @@ export function listInventory(): InventoryListingsResponse {
       ebay: null,
       amazon: amazon.side,
       lowest: cheapest(amazon.offers),
+      offers: perMarketplace(amazon.offers),
     });
   }
 

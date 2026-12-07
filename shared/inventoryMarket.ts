@@ -8,7 +8,7 @@ export interface LowestOffer {
   price: number; // what the buyer pays, shipping included
   where: "eBay" | "Amazon";
   label: string | null; // e.g. "Very Good" or "FBA Like New"
-  url: string | null;
+  url: string | null; // that copy's listing, or the page that lists it
 }
 
 export interface EbaySide {
@@ -57,6 +57,7 @@ export interface InventoryListing {
   ebay: EbaySide | null;
   amazon: AmazonSide | null;
   lowest: LowestOffer | null; // cheapest other copy on either marketplace
+  offers: LowestOffer[]; // the cheapest on each marketplace, cheapest first
 }
 
 export interface InventoryListingsResponse {
