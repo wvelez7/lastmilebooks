@@ -30,12 +30,24 @@ export async function accessToken(): Promise<string> {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "refresh_token",
-      refresh_token: process.env.AMAZON_REFRESH_TOKEN!,
-      client_id: process.env.AMAZON_LWA_CLIENT_ID!,
-      client_secret: process.env.AMAZON_LWA_CLIENT_SECRET!,
+      // Trimmed: a pasted key often picks up a stray space or line break.
+      refresh_token: (process.env.AMAZON_REFRESH_TOKEN ?? "").trim(),
+      client_id: (process.env.AMAZON_LWA_CLIENT_ID ?? "").trim(),
+      client_secret: (process.env.AMAZON_LWA_CLIENT_SECRET ?? "").trim(),
     }),
   });
-  if (!res.ok) throw new Error(`Amazon sign-in failed: ${res.status} ${(await res.text()).slice(0, 300)}`);
+  if (!res.ok) {
+    // Amazon puts a long error_index first; show the reason, not that.
+    const text = await res.text();
+    let reason = text.slice(0, 300);
+    try {
+      const j = JSON.parse(text) as { error?: string; error_description?: string };
+      if (j.error || j.error_description) reason = [j.error, j.error_description].filter(Boolean).join(": ");
+    } catch {
+      // not JSON; keep the start of the text
+    }
+    throw new Error(`Amazon sign-in failed: ${res.status} ${reason}`);
+  }
   const json = (await res.json()) as { access_token: string; expires_in?: number };
   cachedAccess = { token: json.access_token, expiresAt: Date.now() + (json.expires_in ?? 3600) * 1000 };
   return cachedAccess.token;
