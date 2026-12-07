@@ -14,7 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 
 type Api = (method: string, url: string, body?: unknown) => Promise<any>;
 
-type Show = "all" | "both" | "ebay" | "amazon" | "above";
+type Show = "all" | "both" | "ebay" | "amazon" | "above" | "twice";
 type SortKey = "newest" | "oldest" | "ebayHigh" | "ebayLow" | "amazonHigh" | "amazonLow" | "aboveLowest" | "title";
 
 const SORTS: { key: SortKey; label: string }[] = [
@@ -460,6 +460,7 @@ export default function InventoryListings({ api }: { api: Api }) {
       ebay: all.filter((l) => l.ebay && !l.amazon).length,
       amazon: all.filter((l) => l.amazon && !l.ebay).length,
       above: all.filter((l) => (gapOf(l) ?? 0) > 0.005).length,
+      twice: all.filter((l) => l.sameBook > 0).length,
     }),
     [all],
   );
@@ -471,12 +472,21 @@ export default function InventoryListings({ api }: { api: Api }) {
       if (show === "ebay" && !(l.ebay && !l.amazon)) return false;
       if (show === "amazon" && !(l.amazon && !l.ebay)) return false;
       if (show === "above" && !((gapOf(l) ?? 0) > 0.005)) return false;
+      if (show === "twice" && l.sameBook === 0) return false;
       if (!q) return true;
-      return [l.title, l.isbn, l.ebay?.sku, l.ebay?.itemId, l.amazon?.sku, l.amazon?.asin]
+      return [l.title, l.isbn, l.bookKey, l.ebay?.sku, l.ebay?.itemId, l.amazon?.sku, l.amazon?.asin]
         .filter(Boolean)
         .some((v) => v!.toLowerCase().includes(q));
     });
-    return sortListings(filtered, sort);
+    const sorted = sortListings(filtered, sort);
+    // Keep the lines for the same book together, in the order you picked.
+    if (show !== "twice") return sorted;
+    const first = new Map<string, number>();
+    sorted.forEach((l, i) => first.has(l.bookKey!) || first.set(l.bookKey!, i));
+    return sorted
+      .map((l, i) => ({ l, i }))
+      .sort((a, b) => first.get(a.l.bookKey!)! - first.get(b.l.bookKey!)! || a.i - b.i)
+      .map((x) => x.l);
   }, [all, search, show, sort]);
 
   useEffect(() => setPage(0), [search, show, sort]);
@@ -570,6 +580,7 @@ export default function InventoryListings({ api }: { api: Api }) {
     { key: "ebay", label: "eBay only" },
     { key: "amazon", label: "Amazon only" },
     { key: "above", label: "Above the lowest price" },
+    { key: "twice", label: "Listed more than once" },
   ];
 
   return (
@@ -642,8 +653,22 @@ export default function InventoryListings({ api }: { api: Api }) {
                         {conditionLabel(l.condition) && <div className="font-sans">{conditionLabel(l.condition)}</div>}
                         {l.isbn && <div>ISBN {l.isbn}</div>}
                         <div>SKU {l.ebay?.sku ?? l.amazon?.sku ?? "—"}</div>
+                        {l.ebay?.sku && l.amazon && l.amazon.sku !== l.ebay.sku && <div>Amazon SKU {l.amazon.sku}</div>}
                         {l.amazon && <div>ASIN {l.amazon.asin}</div>}
                       </div>
+                      {l.sameBook > 0 && (
+                        <button
+                          type="button"
+                          className="mt-1.5 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-left text-[11px] font-medium text-amber-900 hover:bg-amber-100"
+                          title="The same book has another listing. If you only have one copy, end the extra one so it can't sell twice."
+                          onClick={() => {
+                            setShow("all");
+                            setSearch(l.bookKey!);
+                          }}
+                        >
+                          Listed {l.sameBook + 1} times · show them
+                        </button>
+                      )}
                     </div>
                   </div>
                 </td>

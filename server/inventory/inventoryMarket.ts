@@ -47,6 +47,14 @@ function cheapest(offers: LowestOffer[]): LowestOffer | null {
   return { ...best, price: round(best.price) };
 }
 
+// A book on more than one line means a second listing of it on eBay or Amazon
+// (one line already covers an eBay and an Amazon listing of the same copy).
+export function markSameBook(listings: InventoryListing[]): void {
+  const count = new Map<string, number>();
+  for (const l of listings) if (l.bookKey) count.set(l.bookKey, (count.get(l.bookKey) ?? 0) + 1);
+  for (const l of listings) l.sameBook = l.bookKey ? (count.get(l.bookKey) ?? 1) - 1 : 0;
+}
+
 export function listInventory(): InventoryListingsResponse {
   const now = Date.now();
   const ebaySettings = ebayRepricer.getSettings();
@@ -140,6 +148,8 @@ export function listInventory(): InventoryListingsResponse {
       amazon: amazon?.side ?? null,
       lowest: cheapest([...offers, ...(amazon?.offers ?? [])]),
       offers: perMarketplace([...offers, ...(amazon?.offers ?? [])]),
+      sameBook: 0,
+      bookKey: (e.isbn ? toIsbn13(e.isbn) : null) ?? a?.asin ?? e.isbn ?? null,
     });
   }
   for (const a of amazonRows) {
@@ -156,8 +166,11 @@ export function listInventory(): InventoryListingsResponse {
       amazon: amazon.side,
       lowest: cheapest(amazon.offers),
       offers: perMarketplace(amazon.offers),
+      sameBook: 0,
+      bookKey: toIsbn13(a.asin) ?? a.asin,
     });
   }
+  markSameBook(listings);
 
   return {
     listings,

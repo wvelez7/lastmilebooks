@@ -58,6 +58,11 @@ export interface InventoryListing {
   amazon: AmazonSide | null;
   lowest: LowestOffer | null; // cheapest other copy on either marketplace
   offers: LowestOffer[]; // the cheapest on each marketplace, cheapest first
+  // Other lines for the same book (same ISBN, or the same ASIN when there's no
+  // ISBN): the book is listed more than once on a marketplace, so one copy can
+  // sell twice unless you really have that many.
+  sameBook: number;
+  bookKey: string | null; // what to search for to see them all together
 }
 
 export interface InventoryListingsResponse {
