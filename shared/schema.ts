@@ -169,6 +169,7 @@ export const ebayListings = sqliteTable("ebay_listings", {
   imageUrl: text("image_url"),
   url: text("url"),
   detailsFetchedAt: text("details_fetched_at"), // ISBN etc. come from a slower per-item call
+  startedAt: text("started_at"), // when the listing went live on eBay
   updatedAt: text("updated_at").notNull(),
 });
 

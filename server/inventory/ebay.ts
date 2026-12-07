@@ -181,6 +181,7 @@ export interface EbayActiveListing {
   quantity: number;
   price: number;
   url: string | null;
+  startedAt?: string | null; // when the listing went live
 }
 
 // Changes a fixed-price listing's Buy It Now price.
@@ -213,6 +214,7 @@ export async function listActiveListings(): Promise<EbayActiveListing[]> {
         quantity: Number(tag(item, "QuantityAvailable") ?? tag(item, "Quantity") ?? 0),
         price: Number(tag(item, "CurrentPrice") ?? tag(item, "BuyItNowPrice") ?? 0),
         url: tag(item, "ViewItemURL") ?? null,
+        startedAt: tag(item, "StartTime") ?? null,
       });
     }
     const totalPages = Number(tag(active, "TotalNumberOfPages") ?? 1);

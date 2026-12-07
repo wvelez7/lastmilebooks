@@ -28,6 +28,7 @@ import * as repricer from "./repricer";
 import * as amazonReinstate from "./amazonReinstate";
 import * as amazonOffers from "./amazonOffers";
 import * as ebayRepricer from "./ebayRepricer";
+import { withMarket } from "./inventoryMarket";
 import { ebayRepricerSettingsSchema, priceChangeSchema } from "@shared/ebayRepricer";
 import * as profit from "./profit";
 import { profitSettingsSchema } from "@shared/profitReport";
@@ -63,7 +64,7 @@ export function registerInventoryRoutes(app: Express) {
         ebayApp: ebay.ebayAppConfigured(),
         ebay: ebay.ebayConnected(),
       },
-      items: inventoryStore.listItems(),
+      items: withMarket(inventoryStore.listItems()),
       events: inventoryStore.listEvents(),
     });
   });

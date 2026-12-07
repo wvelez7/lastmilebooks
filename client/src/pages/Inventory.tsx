@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import type { InventoryItem, SyncEvent } from "@shared/schema";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { SyncEvent } from "@shared/schema";
+import type { InventoryItemWithMarket } from "@shared/inventoryMarket";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -13,11 +14,89 @@ import AdminNav from "@/components/AdminNav";
 
 interface InventoryResponse {
   status: { whatnot: boolean; whatnotWebhook: boolean; ebayApp: boolean; ebay: boolean };
-  items: InventoryItem[];
+  items: InventoryItemWithMarket[];
   events: SyncEvent[];
 }
 
 const emptyForm = { sku: "", title: "", quantity: "1", whatnotVariantId: "", ebayItemId: "" };
+
+type SortKey = "newest" | "oldest" | "priceHigh" | "priceLow" | "aboveLowest" | "title";
+
+const SORTS: { key: SortKey; label: string }[] = [
+  { key: "newest", label: "Listed: newest first" },
+  { key: "oldest", label: "Listed: oldest first" },
+  { key: "priceHigh", label: "Price: high to low" },
+  { key: "priceLow", label: "Price: low to high" },
+  { key: "aboveLowest", label: "Furthest above the lowest price" },
+  { key: "title", label: "Title" },
+];
+
+const SORT_KEY = "lmb-inventory-sort";
+
+function money(n: number | null | undefined): string {
+  return n === null || n === undefined ? "—" : `$${n.toFixed(2)}`;
+}
+
+// The price shown and sorted on: eBay, or Amazon for a book only on Amazon.
+const priceOf = (i: InventoryItemWithMarket) => i.market.ebayPrice ?? i.market.amazonPrice;
+
+// How far your eBay total (price plus shipping) is above the cheapest other copy.
+const gapOf = (i: InventoryItemWithMarket) =>
+  i.market.lowest && i.market.ebayTotal !== null ? i.market.ebayTotal - i.market.lowest.price : null;
+
+const time = (d: string | null) => (d ? Date.parse(d) : null);
+
+// Nulls always sort last, whichever way.
+function byNumber(a: number | null, b: number | null, dir: 1 | -1): number {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return (a - b) * dir;
+}
+
+function sortItems(items: InventoryItemWithMarket[], sort: SortKey): InventoryItemWithMarket[] {
+  const out = [...items];
+  switch (sort) {
+    case "newest":
+      return out.sort((a, b) => byNumber(time(a.market.listedAt), time(b.market.listedAt), -1));
+    case "oldest":
+      return out.sort((a, b) => byNumber(time(a.market.listedAt), time(b.market.listedAt), 1));
+    case "priceHigh":
+      return out.sort((a, b) => byNumber(priceOf(a), priceOf(b), -1));
+    case "priceLow":
+      return out.sort((a, b) => byNumber(priceOf(a), priceOf(b), 1));
+    case "aboveLowest":
+      return out.sort((a, b) => byNumber(gapOf(a), gapOf(b), -1));
+    case "title":
+      return out.sort((a, b) => a.title.localeCompare(b.title));
+  }
+}
+
+function LowestCell({ item }: { item: InventoryItemWithMarket }) {
+  const { lowest } = item.market;
+  if (!lowest) {
+    return <span className="text-muted-foreground">{item.market.checkedAt ? "No other copies" : "Not checked yet"}</span>;
+  }
+  const gap = gapOf(item);
+  const label = `${lowest.where}${lowest.label ? ` ${lowest.label}` : ""}`;
+  return (
+    <div className="whitespace-nowrap">
+      <span className="font-medium tabular-nums">{money(lowest.price)}</span>{" "}
+      {lowest.url ? (
+        <a className="text-xs text-muted-foreground underline" href={lowest.url} target="_blank" rel="noreferrer">
+          {label}
+        </a>
+      ) : (
+        <span className="text-xs text-muted-foreground">{label}</span>
+      )}
+      {gap !== null && (
+        <div className={`text-xs ${gap > 0.005 ? "text-amber-600" : "text-green-700"}`}>
+          {gap > 0.005 ? `You're ${money(gap)} higher` : "You're lowest"}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function Inventory() {
   const { toast } = useToast();
@@ -27,6 +106,10 @@ export default function Inventory() {
   const [busy, setBusy] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState<SortKey>(() => {
+    const saved = localStorage.getItem(SORT_KEY);
+    return SORTS.some((s) => s.key === saved) ? (saved as SortKey) : "newest";
+  });
 
   const api = useCallback(
     async (method: string, url: string, body?: unknown) => {
@@ -124,8 +207,13 @@ export default function Inventory() {
   }
 
   const status = data?.status;
-  const items = (data?.items ?? []).filter((i) =>
-    `${i.sku} ${i.title}`.toLowerCase().includes(filter.toLowerCase()),
+  const items = useMemo(
+    () =>
+      sortItems(
+        (data?.items ?? []).filter((i) => `${i.sku} ${i.title}`.toLowerCase().includes(filter.toLowerCase())),
+        sort,
+      ),
+    [data, filter, sort],
   );
 
   return (
@@ -269,12 +357,30 @@ export default function Inventory() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
             <CardTitle className="text-lg">Books ({data?.items.length ?? 0})</CardTitle>
-            <Input
-              className="max-w-xs"
-              placeholder="Search SKU or title"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                className="max-w-xs"
+                placeholder="Search SKU or title"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+              <select
+                aria-label="Sort"
+                className="flex h-10 rounded-md border border-input bg-background px-3 text-sm"
+                value={sort}
+                onChange={(e) => {
+                  const next = e.target.value as SortKey;
+                  setSort(next);
+                  localStorage.setItem(SORT_KEY, next);
+                }}
+              >
+                {SORTS.map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </CardHeader>
           <CardContent className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -282,6 +388,9 @@ export default function Inventory() {
                 <tr className="border-b">
                   <th className="py-2 pr-3 font-medium">SKU</th>
                   <th className="py-2 pr-3 font-medium">Title</th>
+                  <th className="py-2 pr-3 font-medium">Listed</th>
+                  <th className="py-2 pr-3 font-medium">Your price</th>
+                  <th className="py-2 pr-3 font-medium">Lowest other copy</th>
                   <th className="py-2 pr-3 font-medium">Qty</th>
                   <th className="py-2 pr-3 font-medium">Whatnot</th>
                   <th className="py-2 pr-3 font-medium">eBay</th>
@@ -293,6 +402,31 @@ export default function Inventory() {
                   <tr key={item.id} className="border-b last:border-0">
                     <td className="py-2 pr-3 font-mono text-xs">{item.sku}</td>
                     <td className="py-2 pr-3">{item.title}</td>
+                    <td className="py-2 pr-3 whitespace-nowrap tabular-nums">
+                      {item.market.listedAt ? new Date(item.market.listedAt).toLocaleDateString() : "—"}
+                    </td>
+                    <td className="py-2 pr-3 whitespace-nowrap tabular-nums">
+                      {item.market.ebayPrice !== null && (
+                        <div>
+                          {money(item.market.ebayPrice)}{" "}
+                          <span className="text-xs text-muted-foreground">
+                            eBay
+                            {item.market.ebayShipping !== null
+                              ? ` + ${money(item.market.ebayShipping)} ship`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
+                      {item.market.amazonPrice !== null && (
+                        <div>
+                          {money(item.market.amazonPrice)} <span className="text-xs text-muted-foreground">Amazon</span>
+                        </div>
+                      )}
+                      {item.market.ebayPrice === null && item.market.amazonPrice === null && "—"}
+                    </td>
+                    <td className="py-2 pr-3">
+                      <LowestCell item={item} />
+                    </td>
                     <td className="py-2 pr-3">
                       <Badge variant={item.quantity > 0 ? "outline" : "secondary"}>
                         {item.quantity > 0 ? item.quantity : "Sold out"}
@@ -342,7 +476,7 @@ export default function Inventory() {
                 ))}
                 {items.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-6 text-center text-muted-foreground">
+                    <td colSpan={9}className="py-6 text-center text-muted-foreground">
                       No books yet. Connect the marketplaces, then Import &amp; match by SKU.
                     </td>
                   </tr>

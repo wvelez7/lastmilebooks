@@ -62,6 +62,7 @@ function replaceListings(active: (ebay.EbayActiveListing | ReportListing)[], now
             price: l.price,
             quantity: l.quantity,
             url: l.url,
+            ...("startedAt" in l && l.startedAt ? { startedAt: l.startedAt } : {}),
             updatedAt: now,
           },
         })
@@ -111,7 +112,7 @@ async function fillMissingDetails(): Promise<void> {
 // the next refresh. Shipping and photo are filled in by that refresh.
 export function addListing(row: Pick<EbayListingRow, "itemId" | "sku" | "title" | "isbn" | "price" | "quantity" | "condition" | "url">): void {
   db.insert(ebayListings)
-    .values({ ...row, updatedAt: new Date().toISOString() })
+    .values({ ...row, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
     .onConflictDoNothing()
     .run();
 }

@@ -221,6 +221,7 @@ function addColumn(table: string, column: string, type: string) {
 addColumn("inventory_items", "amazon_sku", "TEXT");
 addColumn("supplies", "takes_turns", "INTEGER NOT NULL DEFAULT 0");
 addColumn("batch_items", "box", "TEXT NOT NULL DEFAULT ''");
+addColumn("ebay_listings", "started_at", "TEXT");
 addColumn("batch_items", "label_printed_at", "TEXT");
 addColumn("pickup_requests", "photo", "TEXT");
 addColumn("pickup_requests", "calendar_event_id", "TEXT");
