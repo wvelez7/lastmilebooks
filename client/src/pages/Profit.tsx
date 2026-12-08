@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { forgetAdminKey, readAdminKey, saveAdminKey } from "@/lib/adminKey";
-import { isbn13To10, localDay, summarizeListed, summarizeProfit } from "@shared/profitReport";
+import { isAmazonLabel, isbn13To10, localDay, summarizeListed, summarizeProfit } from "@shared/profitReport";
 import type {
   AccountCharge,
   ListedFeeRates,
@@ -503,7 +503,7 @@ export default function Profit() {
   const t = summary?.total;
   const margin = t && t.sales > 0 ? t.profit / t.sales : null;
   const platforms: ProfitPlatform[] = platform === "all" ? ["amazon", "ebay"] : [platform];
-  const labelCharges = summary?.charges.some((c) => c.platform === "amazon" && /label|shipping/i.test(c.description));
+  const labelCharges = summary?.charges.some(isAmazonLabel);
   const needle = search.trim().toLowerCase();
   const books = (summary?.books ?? []).filter(
     (b) => !needle || b.title.toLowerCase().includes(needle) || b.sku.toLowerCase().includes(needle),
@@ -758,10 +758,10 @@ export default function Profit() {
                   </Label>
                 </div>
               </div>
-              {labelCharges && data.settings.amazonPostage > 0 && (
+              {labelCharges && (
                 <p className="text-sm sm:col-span-2 md:col-span-4">
-                  Amazon shipping-label charges show under other charges below. If you buy all your Amazon labels there, set
-                  postage per Amazon order to $0 so they aren't counted twice.
+                  Labels bought in Seller Central count as postage at what they really cost, in place of the per-order
+                  estimate, so they aren't counted twice.
                 </p>
               )}
             </CardContent>

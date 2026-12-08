@@ -129,6 +129,11 @@ function nextBucket(start: string, size: ProfitSummary["bucketSize"]): string {
   return localDay(d);
 }
 
+// An outbound shipping label bought in Seller Central (not a return label).
+export function isAmazonLabel(c: AccountCharge): boolean {
+  return c.platform === "amazon" && /^postage billing postage$/i.test(c.description.trim());
+}
+
 // from/to are local yyyy-mm-dd, both included.
 export function summarizeProfit(
   rows: ProfitRow[],
@@ -149,6 +154,7 @@ export function summarizeProfit(
   }
   const books = new Map<string, BookProfit>();
   const shippedOrders = new Set<string>();
+  let amazonSelfShipped = 0;
   let feesEstimated = 0;
 
   const inRange = (iso: string) => {
@@ -175,6 +181,7 @@ export function summarizeProfit(
         shippedOrders.add(orderKey);
         t.orders++;
         if (!r.fba) {
+          if (r.platform === "amazon") amazonSelfShipped++;
           const postage = r.platform === "amazon" ? settings.amazonPostage : settings.ebayPostage;
           t.postage += postage;
           t.supplies += suppliesPerOrder;
@@ -208,9 +215,18 @@ export function summarizeProfit(
   const shownCharges = charges
     .filter((c) => wanted(c.platform) && inRange(c.date))
     .sort((a, b) => b.date.localeCompare(a.date));
+  // A label bought in Seller Central is that order's real postage, so it
+  // takes the place of the per-order estimate instead of adding to it.
+  let labelsLeft = amazonSelfShipped;
   for (const c of shownCharges) {
-    byPlatform[c.platform].otherCharges += c.amount;
     const bucket = buckets.get(bucketStart(localDay(c.date), bucketSize));
+    if (isAmazonLabel(c) && labelsLeft > 0) {
+      labelsLeft--;
+      byPlatform.amazon.postage += c.amount - settings.amazonPostage;
+      if (bucket) bucket.amazon += settings.amazonPostage - c.amount;
+      continue;
+    }
+    byPlatform[c.platform].otherCharges += c.amount;
     if (bucket) bucket[c.platform] -= c.amount;
   }
 
