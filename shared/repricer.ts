@@ -19,6 +19,9 @@ export const repricerSettingsSchema = z.object({
   minFeedbackPercent: z.number().min(0).max(100), // ignore sellers rated below this; 0 = everyone
   noCompetition: z.enum(["keep", "max"]), // when no one else qualifies
   myShipping: z.number().min(0), // what buyers pay you for shipping, when Amazon doesn't say
+  // The min is at most this percent under the price a book was listed at (a min
+  // set by hand still wins); 0 turns it off.
+  minPercentBelow: z.number().min(0).max(95),
   // Never below the price a book was listed at (a min set by hand still wins).
   holdListedPrice: z.boolean(),
 });
@@ -37,6 +40,7 @@ export const DEFAULT_REPRICER_SETTINGS: RepricerSettings = {
   minFeedbackPercent: 0,
   noCompetition: "keep",
   myShipping: 3.99,
+  minPercentBelow: 20,
   holdListedPrice: true,
 };
 
@@ -73,7 +77,7 @@ export interface PriceChangeTotals {
 
 export const NO_CHANGES: PriceChangeTotals = { changeCount: 0, netChange: 0, lastChangedAt: null };
 
-export type MinMaxSource = "manual" | "new" | "file" | "default" | "listed";
+export type MinMaxSource = "manual" | "new" | "file" | "default" | "listed" | "percent";
 
 export interface RepricerListing extends PriceChangeTotals {
   sku: string;
@@ -117,6 +121,10 @@ export function effectiveMinMax(
   const r = baseMinMax(l, s, now);
   if (s.holdListedPrice && r.source !== "manual" && l.firstPrice !== null && !isPlaceholderPrice(l.firstPrice) && l.firstPrice > r.min) {
     return { min: l.firstPrice, max: Math.max(r.max, l.firstPrice), source: "listed" };
+  }
+  if (s.minPercentBelow > 0 && r.source !== "manual" && l.firstPrice !== null && !isPlaceholderPrice(l.firstPrice)) {
+    const min = round(l.firstPrice * (1 - s.minPercentBelow / 100));
+    if (min > r.min) return { min, max: Math.max(r.max, min), source: "percent" };
   }
   return r;
 }

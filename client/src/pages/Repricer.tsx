@@ -42,6 +42,7 @@ const SOURCE_LABELS: Record<MinMaxSource, string> = {
   file: "from file",
   default: "default",
   listed: "your listed price",
+  percent: "under your listed price",
 };
 
 function money(n: number | null | undefined): string {
@@ -563,6 +564,14 @@ export default function Repricer() {
                     <NumberField id="defaultMin" label="Default min" value={draft.defaultMin} onChange={(n) => set("defaultMin", n)} />
                     <NumberField id="defaultMax" label="Default max" value={draft.defaultMax} onChange={(n) => set("defaultMax", n)} />
                     <NumberField
+                      id="minPercentBelow"
+                      label="Min: % under listed price"
+                      step="1"
+                      value={draft.minPercentBelow}
+                      onChange={(n) => set("minPercentBelow", n)}
+                      hint="never under the default min; 0 turns this off"
+                    />
+                    <NumberField
                       id="newBookDays"
                       label="New listings: days"
                       step="1"
@@ -627,7 +636,7 @@ export default function Repricer() {
                   </div>
                   <p className="text-xs text-muted-foreground">
                     Order used for each book's min/max: set by hand here, then the new-listing range, then the SmartRepricer
-                    file, then the defaults.
+                    file, then the defaults. Unless set by hand, the min is never lower than the percent under your listed price.
                   </p>
                   <Button type="submit" disabled={!dirty}>
                     Save rules
