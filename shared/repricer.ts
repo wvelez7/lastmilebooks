@@ -2,8 +2,8 @@ import { z } from "zod";
 
 // Amazon repricer (admin page at /#/repricer), in place of SmartRepricer's
 // "Lowest MF Price" strategy: each book you ship yourself is priced to match
-// the cheapest other seller who also ships their own copy in the same or
-// better condition, never below its min or above its max.
+// the cheapest other copy in the same condition, never below its min or above
+// its max. Settings widen that to better conditions or leave out FBA copies.
 
 export const repricerSettingsSchema = z.object({
   enabled: z.boolean(), // off: checks and shows what it would do, changes nothing
@@ -14,6 +14,8 @@ export const repricerSettingsSchema = z.object({
   newBookDays: z.number().int().min(0).max(365),
   newBookPercent: z.number().min(0).max(100),
   competeWithFba: z.boolean(), // FBA copies are compared at their price, shipping included
+  // Only copies in exactly the book's condition; off: better conditions count too.
+  sameConditionOnly: z.boolean(),
   minFeedbackPercent: z.number().min(0).max(100), // ignore sellers rated below this; 0 = everyone
   noCompetition: z.enum(["keep", "max"]), // when no one else qualifies
   myShipping: z.number().min(0), // what buyers pay you for shipping, when Amazon doesn't say
@@ -30,7 +32,8 @@ export const DEFAULT_REPRICER_SETTINGS: RepricerSettings = {
   defaultMax: 500,
   newBookDays: 30,
   newBookPercent: 10,
-  competeWithFba: false,
+  competeWithFba: true,
+  sameConditionOnly: true,
   minFeedbackPercent: 0,
   noCompetition: "keep",
   myShipping: 3.99,

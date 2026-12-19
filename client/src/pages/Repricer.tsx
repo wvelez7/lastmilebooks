@@ -556,8 +556,8 @@ export default function Repricer() {
                   }}
                 >
                   <p className="text-sm text-muted-foreground">
-                    Each book matches the cheapest other seller who ships their own copy in the same or better condition,
-                    shipping included, and stays within its min and max.
+                    Each book matches the cheapest other copy in {draft.sameConditionOnly ? "the same" : "the same or better"}{" "}
+                    condition{draft.competeWithFba ? "" : " that the seller ships"}, shipping included, and stays within its min and max.
                   </p>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <NumberField id="defaultMin" label="Default min" value={draft.defaultMin} onChange={(n) => set("defaultMin", n)} />
@@ -616,6 +616,10 @@ export default function Repricer() {
                   <div className="flex items-center gap-3">
                     <Switch id="fba" checked={draft.competeWithFba} onCheckedChange={(v) => set("competeWithFba", v)} />
                     <Label htmlFor="fba">Also match FBA sellers</Label>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Switch id="sameCondition" checked={draft.sameConditionOnly} onCheckedChange={(v) => set("sameConditionOnly", v)} />
+                    <Label htmlFor="sameCondition">Only match copies in the same condition</Label>
                   </div>
                   <div className="flex items-center gap-3">
                     <Switch id="holdListed" checked={draft.holdListedPrice} onCheckedChange={(v) => set("holdListedPrice", v)} />

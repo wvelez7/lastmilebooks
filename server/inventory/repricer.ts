@@ -2,9 +2,9 @@
 // "Lowest MF Price" strategy. Each run:
 //   1. reads every listing from the GET_MERCHANT_LISTINGS_ALL_DATA report,
 //   2. asks Amazon for each book's offers in its condition (20 books a call),
-//   3. matches the cheapest other seller who ships their own copy in the same
-//      or better condition, compared with shipping included, kept within the
-//      book's min and max,
+//   3. matches the cheapest other copy in the same condition (the settings can
+//      add better conditions or leave out FBA copies), compared with shipping
+//      included, kept within the book's min and max,
 //   4. sends the new prices to Amazon, but only while switched on; while off
 //      it shows what it would do.
 // Runs on its own every few hours while switched on (startRepricer).
@@ -76,12 +76,13 @@ export function decidePrice(
   s: RepricerSettings,
   now = Date.now(),
 ): Decision {
-  // Amazon doesn't always flag our offer, so the one at our price in our
-  // condition is taken to be ours.
+  // Amazon doesn't always flag our offer, so one with no seller named, at our
+  // price in our condition, is taken to be ours. With a seller named it's a
+  // rival we already match.
   const flagged = item.offers.find((o) => o.mine);
   const byPrice = flagged
     ? undefined
-    : item.offers.find((o) => !o.fba && Math.abs(o.price - l.price) < 0.01 && normalizeCondition(o.condition) === normalizeCondition(l.condition));
+    : item.offers.find((o) => o.sellerId === null && !o.fba && Math.abs(o.price - l.price) < 0.01 && normalizeCondition(o.condition) === normalizeCondition(l.condition));
   const mine = flagged ?? byPrice;
   item = byPrice ? { ...item, offers: item.offers.map((o) => (o === byPrice ? { ...o, mine: true } : o)) } : item;
   const myShipping = mine?.shipping ?? s.myShipping;
@@ -110,7 +111,7 @@ export function decidePrice(
     .filter((o) => !o.mine && (s.competeWithFba || !o.fba))
     .filter((o) => {
       const c = normalizeCondition(o.condition);
-      return c !== null && rank(c) <= rank(myCondition);
+      return c !== null && (s.sameConditionOnly ? c === myCondition : rank(c) <= rank(myCondition));
     })
     .filter((o) => s.minFeedbackPercent === 0 || o.feedbackPercent === null || o.feedbackPercent >= s.minFeedbackPercent)
     .sort((a, b) => a.price + a.shipping - (b.price + b.shipping));
@@ -140,8 +141,8 @@ export function decidePrice(
   };
 }
 
-// A book at the $120 placeholder is matched to the cheapest seller in the same
-// or better condition, up or down, or priced at $144.77 when there's none;
+// A book at the $120 placeholder is matched by the same rule as any other
+// book, up or down, or priced at $144.77 when there's none;
 // its min then goes 20% under that price. Seller Central's min/max still apply.
 export const PLACEHOLDER_PRICE = 120;
 export const NO_COMPETITION_PRICE = 144.77;
