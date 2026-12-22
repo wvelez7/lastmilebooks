@@ -401,6 +401,15 @@ function setResult(id: number, set: Partial<BatchItemRow>): void {
   db.update(batchItems).set(set).where(eq(batchItems.id, id)).run();
 }
 
+async function amazonPhoto(sku: string, asin: string): Promise<string | null> {
+  try {
+    return await amazon.coverPhoto(asin);
+  } catch (e) {
+    inventoryStore.log("warn", `Couldn't get Amazon's photo: ${(e as Error).message}`, sku);
+    return null;
+  }
+}
+
 // Lists one book where it's ticked and not already listed (so a retry only
 // redoes what failed), then adds it to inventory under its SKU.
 async function listOne(item: BatchItem): Promise<void> {
@@ -422,7 +431,8 @@ async function listOne(item: BatchItem): Promise<void> {
 
   if (item.listEbay && !ebayResult?.ok) {
     try {
-      const { itemId, shippingPolicy } = await ebay.createListing({
+      const photos = selling.listPhotos(item.id).map((p) => p.photo);
+      const { itemId, shippingPolicy, photoFrom } = await ebay.createListing({
         sku: item.sku,
         isbn13: item.isbn13,
         title: item.title,
@@ -430,7 +440,8 @@ async function listOne(item: BatchItem): Promise<void> {
         note: selling.getPrefs().cleanEbayNotes ? cleanNoteForEbay(item.note) : item.note,
         price: item.ebayPrice!,
         quantity: item.quantity,
-        photos: selling.listPhotos(item.id).map((p) => p.photo),
+        photos,
+        amazonPhoto: item.amazon ? () => amazonPhoto(item.sku, item.amazon!.asin) : undefined,
       });
       const url = `https://www.ebay.com/itm/${itemId}`;
       inventoryStore.upsert({ sku: item.sku, title: item.title, quantity, ebayItemId: itemId });
@@ -445,7 +456,7 @@ async function listOne(item: BatchItem): Promise<void> {
         url,
       });
       inventoryStore.log("info", `Listed on eBay at $${item.ebayPrice!.toFixed(2)} (item ${itemId})`, item.sku);
-      ebayResult = { ok: true, message: `Listed at $${item.ebayPrice!.toFixed(2)}, shipping "${shippingPolicy}"`, url };
+      ebayResult = { ok: true, message: `Listed at $${item.ebayPrice!.toFixed(2)}, shipping "${shippingPolicy}"${photoFrom === "you" ? "" : `, ${photoFrom}'s photo`}`, url };
     } catch (e) {
       inventoryStore.log("error", `eBay listing failed: ${(e as Error).message}`, item.sku);
       ebayResult = { ok: false, message: (e as Error).message };

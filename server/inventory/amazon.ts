@@ -290,6 +290,27 @@ export async function lookupBook(isbn13: string): Promise<AmazonBook | null> {
   };
 }
 
+const MIN_PHOTO_SIDE = 500; // eBay refuses smaller
+
+// The book's largest Amazon cover photo, as a data URL. null when Amazon has
+// none that's big enough for eBay.
+export async function coverPhoto(asin: string): Promise<string | null> {
+  const qs = new URLSearchParams({ marketplaceIds: marketplaceId(), includedData: "images" });
+  const page = await spGet<{ images?: { images?: { variant?: string; link?: string; height?: number; width?: number }[] }[] }>(
+    `/catalog/2022-04-01/items/${encodeURIComponent(asin)}?${qs}`,
+    "photo lookup",
+  );
+  const longSide = (i: { height?: number; width?: number }) => Math.max(i.height ?? 0, i.width ?? 0);
+  const best = (page.images?.[0]?.images ?? [])
+    .filter((i) => i.link && i.variant === "MAIN" && longSide(i) >= MIN_PHOTO_SIDE)
+    .sort((a, b) => longSide(b) - longSide(a))[0];
+  if (!best) return null;
+  const res = await fetch(best.link!, { signal: AbortSignal.timeout(20_000) });
+  const type = (res.headers.get("content-type") ?? "").split(";")[0].trim();
+  if (!res.ok || !type.startsWith("image/")) throw new Error(`Amazon's photo didn't download (${res.status})`);
+  return `data:${type};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
+}
+
 // --- Listing books you ship yourself ---
 // Needs AMAZON_SELLER_ID: Seller Central → Settings → Account Info → Merchant Token.
 

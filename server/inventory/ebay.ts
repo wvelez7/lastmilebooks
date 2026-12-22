@@ -143,6 +143,14 @@ export async function listOrdersSince(since: Date): Promise<EbayOrder[]> {
 
 // ---- Listings (Trading API) -----------------------------------------------
 
+const NO_PHOTO = "21919136"; // "Add at least 1 photo"
+
+class TradingError extends Error {
+  constructor(message: string, public codes: string[]) {
+    super(message);
+  }
+}
+
 async function trading(callName: string, innerXml: string): Promise<string> {
   const token = await accessToken();
   const res = await fetch(`${API_HOST}/ws/api.dll`, {
@@ -160,7 +168,7 @@ async function trading(callName: string, innerXml: string): Promise<string> {
   const ack = tag(xml, "Ack");
   if (!res.ok || (ack !== "Success" && ack !== "Warning")) {
     const msg = tag(xml, "LongMessage") ?? tag(xml, "ShortMessage") ?? `HTTP ${res.status}`;
-    throw new Error(`eBay ${callName} failed: ${msg}`);
+    throw new TradingError(`eBay ${callName} failed: ${msg}`, Array.from(xml.matchAll(/<ErrorCode>(\d+)</g), (m) => m[1]));
   }
   return xml;
 }
@@ -360,7 +368,10 @@ export interface NewListing {
   note: string;
   price: number;
   quantity: number;
-  photos?: string[]; // your own, as data URLs; the stock photo is used without them
+  // Your own photos, as data URLs. Without them eBay's catalog photo is used,
+  // and Amazon's (fetched only then) when eBay's catalog has none.
+  photos?: string[];
+  amazonPhoto?: () => Promise<string | null>;
 }
 
 // Puts one photo on eBay's servers and returns its address.
@@ -389,21 +400,36 @@ async function uploadPhoto(dataUrl: string): Promise<string> {
   return url;
 }
 
+const pictureXml = (urls: string[]) =>
+  urls.length ? `<PictureDetails>${urls.map((u) => `<PictureURL>${escapeXml(u)}</PictureURL>`).join("")}</PictureDetails>` : "";
+
+// In case eBay accepts a listing that ended up with no photo at all. The book
+// is already live, so a problem here is only logged.
+async function addMissingPhoto(itemId: string, listing: NewListing): Promise<boolean> {
+  try {
+    const live = await trading("GetItem", `<ItemID>${itemId}</ItemID><DetailLevel>ReturnAll</DetailLevel>`);
+    if (tag(live, "StockPhotoURL") || tag(live, "PictureURL") || tag(live, "GalleryURL")) return false;
+    const photo = await listing.amazonPhoto!();
+    if (!photo) return false;
+    await trading("ReviseFixedPriceItem", `<Item><ItemID>${itemId}</ItemID>${pictureXml([await uploadPhoto(photo)])}</Item>`);
+    return true;
+  } catch (e) {
+    inventoryStore.log("warn", `Couldn't check the eBay photo: ${(e as Error).message}`, listing.sku);
+    return false;
+  }
+}
+
 // Fixed-price, good 'til cancelled. eBay's catalog fills in the book's details
-// and stock photo from the ISBN.
-export async function createListing(listing: NewListing): Promise<{ itemId: string; shippingPolicy: string }> {
+// from the ISBN.
+export async function createListing(listing: NewListing): Promise<{ itemId: string; shippingPolicy: string; photoFrom: "you" | "Amazon" | "eBay" }> {
   const policies = await defaultPolicies();
   const photos: string[] = [];
   for (const p of listing.photos ?? []) photos.push(await uploadPhoto(p));
-  const pictures = photos.length
-    ? `<PictureDetails>${photos.map((u) => `<PictureURL>${escapeXml(u)}</PictureURL>`).join("")}</PictureDetails>`
-    : "";
-  const stock = photos.length ? "false" : "true";
   // eBay rejects a condition description on new items.
   const note = listing.note && listing.conditionId !== 1000
     ? `<ConditionDescription>${escapeXml(listing.note)}</ConditionDescription>`
     : "";
-  const xml = await trading(
+  const add = (pictures: string[]) => trading(
     "AddFixedPriceItem",
     `<Item>` +
       `<Title>${escapeXml(listing.title.slice(0, 80))}</Title>` +
@@ -411,9 +437,9 @@ export async function createListing(listing: NewListing): Promise<{ itemId: stri
       `<PrimaryCategory><CategoryID>${BOOKS_CATEGORY}</CategoryID></PrimaryCategory>` +
       `<StartPrice currencyID="USD">${listing.price.toFixed(2)}</StartPrice>` +
       `<Quantity>${listing.quantity}</Quantity>` +
-      `<ConditionID>${listing.conditionId}</ConditionID>${note}${pictures}` +
+      `<ConditionID>${listing.conditionId}</ConditionID>${note}${pictureXml(pictures)}` +
       `<ProductListingDetails><ISBN>${listing.isbn13}</ISBN>` +
-      `<IncludeStockPhotoURL>${stock}</IncludeStockPhotoURL><UseStockPhotoURLAsGallery>${stock}</UseStockPhotoURLAsGallery>` +
+      `<IncludeStockPhotoURL>${!pictures.length}</IncludeStockPhotoURL><UseStockPhotoURLAsGallery>${!pictures.length}</UseStockPhotoURLAsGallery>` +
       `<IncludeeBayProductDetails>true</IncludeeBayProductDetails><UseFirstProduct>true</UseFirstProduct>` +
       `</ProductListingDetails>` +
       `<Country>US</Country><Currency>USD</Currency>` +
@@ -426,9 +452,22 @@ export async function createListing(listing: NewListing): Promise<{ itemId: stri
       `</SellerProfiles>` +
       `</Item>`,
   );
+  let photoFrom: "you" | "Amazon" | "eBay" = photos.length ? "you" : "eBay";
+  let xml: string;
+  try {
+    xml = await add(photos);
+  } catch (e) {
+    // eBay only says its catalog has no photo by refusing the listing.
+    if (photos.length || !(e instanceof TradingError) || !e.codes.includes(NO_PHOTO)) throw e;
+    const amazonPhoto = await listing.amazonPhoto?.();
+    if (!amazonPhoto) throw e;
+    xml = await add([await uploadPhoto(amazonPhoto)]);
+    photoFrom = "Amazon";
+  }
   const itemId = tag(xml, "ItemID");
   if (!itemId) throw new Error("eBay listed the book but didn't return its item number");
-  return { itemId, shippingPolicy: policies.SHIPPING.name };
+  if (photoFrom === "eBay" && listing.amazonPhoto && (await addMissingPhoto(itemId, listing))) photoFrom = "Amazon";
+  return { itemId, shippingPolicy: policies.SHIPPING.name, photoFrom };
 }
 
 // ---- What others charge (Browse API) ---------------------------------------

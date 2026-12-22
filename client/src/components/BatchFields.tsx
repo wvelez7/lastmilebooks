@@ -90,6 +90,11 @@ export function ItemPhotos({ item, disabled }: { item: BatchItem; disabled: bool
           </div>
         ))}
       </div>
+      {!disabled && photos.length === 0 && (
+        <p className="text-xs text-muted-foreground">
+          Without your own photo, eBay's catalog photo is used{item.amazon ? ", or Amazon's if eBay has none" : ""}.
+        </p>
+      )}
       {!disabled && photos.length < 12 && (
         <label className="inline-block cursor-pointer text-muted-foreground underline">
           {busy ? "Uploading…" : "Add your own photos for eBay"}
