@@ -9,7 +9,6 @@ import {
   itemProblem,
   listingSettingsSchema,
   MAX_SKU_LENGTH,
-  suggestedAmazonPrice,
 } from "@shared/listing";
 import type {
   AmazonBook,
@@ -25,12 +24,16 @@ import type {
   SkuCheck,
 } from "@shared/listing";
 import { toIsbn13 } from "@shared/profit";
+import type { ScanSettings } from "@shared/profit";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "../storage";
 import { inventoryStore } from "./store";
 import * as amazon from "./amazon";
 import * as ebay from "./ebay";
 import * as listings from "./listings";
+import * as abebooks from "./abebooks";
+import * as selling from "./selling";
+import { cleanNoteForEbay, priceBook } from "@shared/selling";
 
 // Batches of scanned books waiting to be listed (/#/scan, Batch tab). Each
 // book is priced when scanned, can be changed until it's listed, and on
@@ -95,6 +98,17 @@ function toItem(row: BatchItemRow): BatchItem {
     amazonResult: parseJson<ListResult>(row.amazonResult),
     ebayResult: parseJson<ListResult>(row.ebayResult),
     createdAt: row.createdAt,
+    fulfillment: row.fulfillment as BatchItem["fulfillment"],
+    buyCost: row.buyCost,
+    supplierId: row.supplierId,
+    purchasedAt: row.purchasedAt,
+    expiresAt: row.expiresAt,
+    listedBy: row.listedBy,
+    fbaFee: row.fbaFee,
+    restock: row.restock,
+    listAbebooks: row.listAbebooks,
+    abebooksPrice: row.abebooksPrice,
+    abebooksResult: parseJson<ListResult>(row.abebooksResult),
   };
 }
 
@@ -161,13 +175,17 @@ export function updateBatch(id: number, patch: { name?: string; defaults?: Batch
 
 export function deleteBatch(id: number): void {
   if (getRow(id).status === "listing") throw new BatchError("Wait for the batch to finish listing");
+  for (const i of getBatch(id).items) selling.deletePhotos(i.id);
   db.delete(batchItems).where(eq(batchItems.batchId, id)).run();
   db.delete(listingBatches).where(eq(listingBatches.id, id)).run();
 }
 
 // ---- Books -------------------------------------------------------------------
 
-function skuFor(item: Pick<BatchItemRow, "seq" | "createdAt" | "condition" | "amazonPrice" | "isbn13" | "amazon" | "batchId" | "box">): string {
+type SkuFields = Pick<BatchItemRow, "seq" | "createdAt" | "condition" | "amazonPrice" | "isbn13" | "amazon" | "batchId" | "box"> &
+  Partial<Pick<BatchItemRow, "buyCost" | "supplierId" | "purchasedAt" | "listedBy" | "fulfillment">>;
+
+function skuFor(item: SkuFields): string {
   const sku = buildSkuFor(item);
   if (sku.length > MAX_SKU_LENGTH) {
     throw new BatchError(
@@ -177,7 +195,8 @@ function skuFor(item: Pick<BatchItemRow, "seq" | "createdAt" | "condition" | "am
   return sku;
 }
 
-function buildSkuFor(item: Pick<BatchItemRow, "seq" | "createdAt" | "condition" | "amazonPrice" | "isbn13" | "amazon" | "batchId" | "box">): string {
+function buildSkuFor(item: SkuFields): string {
+  const book = parseJson<AmazonBook>(item.amazon);
   return buildSku(getListingSettings().skuTemplate, {
     box: item.box,
     seq: item.seq,
@@ -185,8 +204,14 @@ function buildSkuFor(item: Pick<BatchItemRow, "seq" | "createdAt" | "condition" 
     condition: item.condition as BookCondition,
     amazonPrice: item.amazonPrice,
     isbn13: item.isbn13,
-    asin: parseJson<AmazonBook>(item.amazon)?.asin ?? null,
+    asin: book?.asin ?? null,
     batchId: item.batchId,
+    buyCost: item.buyCost,
+    salesRank: book?.salesRank ?? null,
+    supplierCode: selling.supplierCode(item.supplierId ?? null),
+    purchasedAt: item.purchasedAt,
+    listedBy: item.listedBy,
+    fulfillment: item.fulfillment === "fba" ? "fba" : "mf",
   });
 }
 
@@ -199,15 +224,29 @@ export interface ScanInfo {
 
 // Prices the book from what the scan found and adds it with the batch's
 // defaults. Amazon is only ticked when the book can be listed there.
-export function addItem(batchId: number, code: string, info: ScanInfo, amazonSettings: Parameters<typeof suggestedAmazonPrice>[1]): BatchItem {
+export function addItem(
+  batchId: number,
+  code: string,
+  info: ScanInfo,
+  amazonSettings: ScanSettings,
+  extra: { listedBy?: string; buyCost?: number | null; supplierId?: number | null; quantity?: number } = {},
+): BatchItem {
   const batch = toBatch(getRow(batchId), 0);
   if (batch.status === "listing") throw new BatchError("This batch is listing; start a new one");
   const isbn13 = toIsbn13(code);
   if (!isbn13) throw new BatchError("Only books with an ISBN can be listed");
 
   const d = batch.defaults;
-  const amazonPrice = info.amazon ? suggestedAmazonPrice(info.amazon, amazonSettings) : null;
+  const prefs = selling.getPrefs();
+  const buyCost = extra.buyCost ?? d.buyCost;
+  const amazonPrice = info.amazon
+    ? priceBook(prefs, info.amazon, selling.costInputs(d.fulfillment, buyCost, null, prefs), amazonSettings)
+    : null;
   const ebayPrice = info.ebayLowest ?? amazonPrice;
+  const restricted = info.amazon?.restriction != null;
+  const listAmazon = d.amazon && info.amazon !== null && !restricted;
+  // Restocking FBA under the same SKU keeps the stock together at Amazon.
+  const restockSku = listAmazon && d.fulfillment === "fba" && prefs.reuseFbaSku ? selling.fbaSkuFor(isbn13, d.condition) : null;
   const base = {
     batchId,
     seq: nextSeq(),
@@ -219,15 +258,26 @@ export function addItem(batchId: number, code: string, info: ScanInfo, amazonSet
     box: d.box,
     condition: d.condition,
     note: d.note,
-    quantity: d.quantity,
+    quantity: extra.quantity ?? d.quantity,
     amazonPrice,
     ebayPrice,
-    listAmazon: d.amazon && info.amazon !== null && !info.amazon.restriction,
-    listEbay: d.ebay,
+    listAmazon,
+    listEbay:
+      d.ebay ||
+      (prefs.restrictedToEbay && d.amazon && restricted) ||
+      (prefs.autoCrosslistFba && listAmazon && d.fulfillment === "fba"),
+    listAbebooks: d.abebooks,
+    abebooksPrice: d.abebooks ? (amazonPrice ?? ebayPrice) : null,
+    fulfillment: d.fulfillment as string,
+    buyCost,
+    supplierId: extra.supplierId ?? d.supplierId,
+    purchasedAt: d.purchasedAt,
+    listedBy: extra.listedBy ?? null,
+    restock: restockSku !== null,
     status: "pending",
     createdAt: new Date().toISOString(),
   };
-  const row = db.insert(batchItems).values({ ...base, sku: skuFor(base) }).returning().get();
+  const row = db.insert(batchItems).values({ ...base, sku: restockSku ?? skuFor(base) }).returning().get();
   return toItem(row);
 }
 
@@ -246,11 +296,19 @@ export function updateItem(id: number, patch: BatchItemPatch): BatchItem {
   if (patch.listAmazon && !row.amazon) throw new BatchError("This book isn't on Amazon");
   // Once listed somewhere, the SKU is how the sync finds it, and once its
   // label is on the book it must match the label, so in both cases it stays.
-  const listedSomewhere = parseJson<ListResult>(row.amazonResult)?.ok || parseJson<ListResult>(row.ebayResult)?.ok;
-  const keepSku = listedSomewhere || row.labelPrintedAt !== null;
+  const listedSomewhere = [row.amazonResult, row.ebayResult, row.abebooksResult].some((r) => parseJson<ListResult>(r)?.ok);
+  if (listedSomewhere && patch.fulfillment && patch.fulfillment !== row.fulfillment) {
+    throw new BatchError("Already listed somewhere, so who ships it can't change now");
+  }
+  if (patch.listAbebooks && row.abebooksPrice === null && patch.abebooksPrice === undefined) {
+    patch = { ...patch, abebooksPrice: next.amazonPrice ?? next.ebayPrice };
+  }
+  // A restock is one book in one condition at Amazon; changing either makes it a new SKU.
+  const restock = row.restock && next.fulfillment === "fba" && next.condition === row.condition;
+  const keepSku = listedSomewhere || row.labelPrintedAt !== null || restock;
   const updated = db
     .update(batchItems)
-    .set({ ...patch, sku: keepSku ? row.sku : skuFor(next) })
+    .set({ ...patch, restock, sku: keepSku ? row.sku : skuFor(next) })
     .where(eq(batchItems.id, id))
     .returning()
     .get();
@@ -265,7 +323,8 @@ export function applyPatternToUnlisted(): { updated: number; tooLong: string[] }
   let updated = 0;
   const tooLong: string[] = [];
   for (const row of rows) {
-    if (parseJson<ListResult>(row.amazonResult)?.ok || parseJson<ListResult>(row.ebayResult)?.ok) continue;
+    if ([row.amazonResult, row.ebayResult, row.abebooksResult].some((r) => parseJson<ListResult>(r)?.ok)) continue;
+    if (row.restock) continue; // Amazon already holds stock under this SKU
     if (row.labelPrintedAt) continue; // matches the label on the book
     if (getRow(row.batchId).status === "listing") continue;
     const sku = buildSkuFor(row);
@@ -300,7 +359,7 @@ export function checkSku(sku: string): SkuCheck | null {
   const inventory = inventoryStore.getBySku(sku);
   if (!item && !inventory) return null;
   const sale = inventoryStore.lastSale(sku);
-  const where = [inventory?.amazonSku && "Amazon", inventory?.ebayItemId && "eBay", inventory?.whatnotVariantId && "Whatnot"]
+  const where = [inventory?.amazonSku && "Amazon", inventory?.ebayItemId && "eBay", inventory?.whatnotVariantId && "Whatnot", inventory?.abebooksSku && "AbeBooks"]
     .filter((w): w is string => Boolean(w));
   return {
     sku,
@@ -316,7 +375,24 @@ export function checkSku(sku: string): SkuCheck | null {
 export function deleteItem(id: number): void {
   const row = getItemRow(id);
   if (row.status === "listed") throw new BatchError("Already listed; it's in your inventory now");
+  selling.deletePhotos(id);
   db.delete(batchItems).where(eq(batchItems.id, id)).run();
+}
+
+// Amazon's real FBA fee for the book, looked up after the scan so scanning
+// isn't held up. Rules built on profit are priced again with it.
+export async function refineFbaFee(id: number, amazonSettings: ScanSettings): Promise<BatchItem> {
+  const row = getItemRow(id);
+  const book = parseJson<AmazonBook>(row.amazon);
+  if (row.fulfillment !== "fba" || !book || row.status === "listed") return toItem(row);
+  const prefs = selling.getPrefs();
+  const priceWith = (fee: number | null) => priceBook(prefs, book, selling.costInputs("fba", row.buyCost, fee, prefs), amazonSettings);
+  const fee = await amazon.fbaFeeEstimate(book.asin, row.amazonPrice ?? 15);
+  if (fee === null) return toItem(getItemRow(id));
+  const now = getItemRow(id); // may have been edited while Amazon answered
+  const untouched = now.amazonPrice === priceWith(row.fbaFee);
+  const amazonPrice = untouched ? priceWith(fee) : now.amazonPrice;
+  return toItem(db.update(batchItems).set({ fbaFee: fee, amazonPrice }).where(eq(batchItems.id, id)).returning().get());
 }
 
 // ---- Listing -------------------------------------------------------------------
@@ -330,14 +406,19 @@ function setResult(id: number, set: Partial<BatchItemRow>): void {
 async function listOne(item: BatchItem): Promise<void> {
   const condition = bookCondition(item.condition);
   const existing = inventoryStore.getBySku(item.sku);
-  if (existing && !item.amazonResult?.ok && !item.ebayResult?.ok) {
+  const started = item.amazonResult?.ok || item.ebayResult?.ok || item.abebooksResult?.ok;
+  if (existing && !started && !item.restock) {
     const result = { ok: false, message: `SKU ${item.sku} is already used by another book. Change the SKU pattern.` };
     setResult(item.id, { status: "failed", amazonResult: JSON.stringify(result) });
     return;
   }
-  inventoryStore.upsert({ sku: item.sku, title: item.title, quantity: item.quantity });
+  const fba = item.fulfillment === "fba" && item.listAmazon;
+  // A restock adds to what's there; a retry of a half-listed book doesn't add twice.
+  const quantity = existing ? existing.quantity + (item.restock && !started ? item.quantity : 0) : item.quantity;
+  inventoryStore.upsert({ sku: item.sku, title: item.title, quantity, fba });
   let amazonResult = item.amazonResult;
   let ebayResult = item.ebayResult;
+  let abebooksResult = item.abebooksResult;
 
   if (item.listEbay && !ebayResult?.ok) {
     try {
@@ -346,12 +427,13 @@ async function listOne(item: BatchItem): Promise<void> {
         isbn13: item.isbn13,
         title: item.title,
         conditionId: condition.ebayId,
-        note: item.note,
+        note: selling.getPrefs().cleanEbayNotes ? cleanNoteForEbay(item.note) : item.note,
         price: item.ebayPrice!,
         quantity: item.quantity,
+        photos: selling.listPhotos(item.id).map((p) => p.photo),
       });
       const url = `https://www.ebay.com/itm/${itemId}`;
-      inventoryStore.upsert({ sku: item.sku, title: item.title, quantity: item.quantity, ebayItemId: itemId });
+      inventoryStore.upsert({ sku: item.sku, title: item.title, quantity, ebayItemId: itemId });
       listings.addListing({
         itemId,
         sku: item.sku,
@@ -379,12 +461,13 @@ async function listOne(item: BatchItem): Promise<void> {
         note: item.note,
         price: item.amazonPrice!,
         quantity: item.quantity,
+        fba,
       });
-      inventoryStore.upsert({ sku: item.sku, title: item.title, quantity: item.quantity, amazonSku: item.sku });
+      inventoryStore.upsert({ sku: item.sku, title: item.title, quantity, amazonSku: item.sku });
       inventoryStore.log("info", `Listed on Amazon at $${item.amazonPrice!.toFixed(2)}`, item.sku);
       amazonResult = {
         ok: true,
-        message: `Listed at $${item.amazonPrice!.toFixed(2)}`,
+        message: `Listed at $${item.amazonPrice!.toFixed(2)}${fba ? ", ready for an FBA shipment" : ""}`,
         url: `https://www.amazon.com/dp/${item.amazon!.asin}`,
       };
     } catch (e) {
@@ -393,28 +476,67 @@ async function listOne(item: BatchItem): Promise<void> {
     }
   }
 
-  const wanted = [item.listAmazon && amazonResult, item.listEbay && ebayResult].filter(Boolean) as ListResult[];
+  if (item.listAbebooks && !abebooksResult?.ok) {
+    try {
+      await abebooks.createListing({
+        sku: item.sku,
+        title: item.title,
+        author: "",
+        isbn13: item.isbn13,
+        condition: item.condition,
+        note: cleanNoteForEbay(item.note),
+        price: item.abebooksPrice!,
+        quantity: item.quantity,
+      });
+      inventoryStore.upsert({ sku: item.sku, title: item.title, quantity, abebooksSku: item.sku });
+      inventoryStore.log("info", `Listed on AbeBooks at $${item.abebooksPrice!.toFixed(2)}`, item.sku);
+      abebooksResult = { ok: true, message: `Listed at $${item.abebooksPrice!.toFixed(2)}` };
+    } catch (e) {
+      inventoryStore.log("error", `AbeBooks listing failed: ${(e as Error).message}`, item.sku);
+      abebooksResult = { ok: false, message: (e as Error).message };
+    }
+  }
+
+  const wanted = [item.listAmazon && amazonResult, item.listEbay && ebayResult, item.listAbebooks && abebooksResult].filter(
+    Boolean,
+  ) as ListResult[];
   const allOk = wanted.every((r) => r.ok);
   // Nothing listed anywhere: keep it out of the inventory sync.
   if (!wanted.some((r) => r.ok)) {
     const inv = inventoryStore.getBySku(item.sku);
-    if (inv && !inv.ebayItemId && !inv.amazonSku) inventoryStore.deleteItem(inv.id);
+    if (inv && !inv.ebayItemId && !inv.amazonSku && !inv.abebooksSku && !inv.whatnotVariantId) inventoryStore.deleteItem(inv.id);
+    else if (inv && existing) inventoryStore.upsert({ sku: inv.sku, title: inv.title, quantity: existing.quantity });
+  } else {
+    selling.saveSkuCost(item.sku, {
+      title: item.title,
+      isbn13: item.isbn13,
+      buyCost: item.buyCost ?? undefined,
+      supplierId: item.supplierId ?? undefined,
+      purchasedAt: item.purchasedAt ?? undefined,
+      expiresAt: item.expiresAt ?? undefined,
+      fulfillment: fba ? "fba" : "mf",
+      listedBy: item.listedBy,
+      listedAt: new Date().toISOString(),
+      condition: item.condition,
+    });
   }
   setResult(item.id, {
     status: allOk ? "listed" : "failed",
     amazonResult: amazonResult ? JSON.stringify(amazonResult) : null,
     ebayResult: ebayResult ? JSON.stringify(ebayResult) : null,
+    abebooksResult: abebooksResult ? JSON.stringify(abebooksResult) : null,
   });
 }
 
 export interface ListingCheck {
   ready: number;
-  problems: { sku: string; title: string; problem: string }[];
+  problems: { id: number; sku: string; title: string; problem: string }[];
 }
 
 function checkMarketplaces(item: BatchItem): string | null {
   if (item.listAmazon && !amazon.amazonListingConfigured()) return "Amazon listing isn't set up (AMAZON_SELLER_ID)";
   if (item.listEbay && !ebay.ebayListingConfigured()) return "eBay listing isn't set up (EBAY_POSTAL_CODE)";
+  if (item.listAbebooks && !abebooks.abebooksConfigured()) return "AbeBooks isn't set up (ABEBOOKS_API_KEY)";
   return null;
 }
 
@@ -424,11 +546,12 @@ export function startListing(batchId: number): ListingCheck {
   const batch = getBatch(batchId);
   if (batch.status === "listing") throw new BatchError("Already listing");
   const todo = batch.items.filter((i) => i.status !== "listed");
+  const requireCost = selling.getPrefs().requireBuyCost;
   const problems = todo.flatMap((i) => {
-    const problem = itemProblem(i) ?? checkMarketplaces(i);
-    return problem ? [{ sku: i.sku, title: i.title, problem }] : [];
+    const problem = itemProblem(i, requireCost) ?? checkMarketplaces(i);
+    return problem ? [{ id: i.id, sku: i.sku, title: i.title, problem }] : [];
   });
-  const ready = todo.filter((i) => !problems.some((p) => p.sku === i.sku));
+  const ready = todo.filter((i) => !problems.some((p) => p.id === i.id));
   if (ready.length === 0) return { ready: 0, problems };
 
   db.update(listingBatches).set({ status: "listing" }).where(eq(listingBatches.id, batchId)).run();

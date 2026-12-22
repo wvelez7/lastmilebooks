@@ -117,6 +117,9 @@ export const inventoryItems = sqliteTable("inventory_items", {
   whatnotVariantId: text("whatnot_variant_id"),
   ebayItemId: text("ebay_item_id"),
   amazonSku: text("amazon_sku"), // the seller SKU of our offer on Amazon
+  abebooksSku: text("abebooks_sku"),
+  // Copies are in Amazon's warehouse, so Amazon counts them, not us.
+  fba: integer("fba", { mode: "boolean" }).notNull().default(false),
 
   createdAt: text("created_at")
     .notNull()
@@ -275,6 +278,17 @@ export const batchItems = sqliteTable("batch_items", {
   status: text("status").notNull().default("pending"), // "pending" | "listed" | "failed"
   amazonResult: text("amazon_result"), // ListResult
   ebayResult: text("ebay_result"),
+  fulfillment: text("fulfillment").notNull().default("mf"), // "mf" | "fba"
+  buyCost: real("buy_cost"),
+  supplierId: integer("supplier_id"),
+  purchasedAt: text("purchased_at"), // yyyy-mm-dd
+  expiresAt: text("expires_at"),
+  listedBy: text("listed_by"),
+  fbaFee: real("fba_fee"), // Amazon's own estimate
+  restock: integer("restock", { mode: "boolean" }).notNull().default(false), // reuses a live FBA SKU
+  listAbebooks: integer("list_abebooks", { mode: "boolean" }).notNull().default(false),
+  abebooksPrice: real("abebooks_price"),
+  abebooksResult: text("abebooks_result"),
   createdAt: text("created_at")
     .notNull()
     .$defaultFn(() => new Date().toISOString()),
@@ -283,7 +297,7 @@ export const batchItems = sqliteTable("batch_items", {
 export type BatchItemRow = typeof batchItems.$inferSelect;
 export type ListingBatchRow = typeof listingBatches.$inferSelect;
 
-export const PLATFORMS = ["whatnot", "ebay", "amazon"] as const;
+export const PLATFORMS = ["whatnot", "ebay", "amazon", "abebooks"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export const upsertInventoryItemSchema = z.object({
@@ -293,6 +307,8 @@ export const upsertInventoryItemSchema = z.object({
   whatnotVariantId: z.string().trim().min(1).nullable().optional(),
   ebayItemId: z.string().trim().regex(/^\d+$/, "eBay item IDs are numbers").nullable().optional(),
   amazonSku: z.string().trim().min(1).max(40).nullable().optional(),
+  abebooksSku: z.string().trim().min(1).max(32).nullable().optional(),
+  fba: z.boolean().optional(),
 });
 
 export type UpsertInventoryItem = z.infer<typeof upsertInventoryItemSchema>;
@@ -329,6 +345,8 @@ export const repricerListings = sqliteTable("repricer_listings", {
   checkedAt: text("checked_at"),
   changedAt: text("changed_at"),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
+  fba: integer("fba", { mode: "boolean" }).notNull().default(false),
+  templateName: text("template_name"), // the repricer template that priced it last
 });
 
 export type RepricerListingRow = typeof repricerListings.$inferSelect;

@@ -103,6 +103,8 @@ export interface RepricerListing extends PriceChangeTotals {
   status: string | null;
   checkedAt: string | null;
   changedAt: string | null;
+  fba: boolean; // Amazon ships it; only repriced by an FBA template
+  templateName: string | null; // the template that priced it last
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;

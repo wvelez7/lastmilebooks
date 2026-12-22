@@ -9,7 +9,10 @@ import { useToast } from "@/hooks/use-toast";
 import { forgetAdminKey, readAdminKey, saveAdminKey } from "@/lib/adminKey";
 import { CONDITION_LABELS, effectiveMinMax, normalizeCondition } from "@shared/repricer";
 import type { MinMaxSource, RepricerChange, RepricerJob, RepricerListing, RepricerSettings } from "@shared/repricer";
+import type { RepricerTemplate } from "@shared/selling";
 import AdminNav from "@/components/AdminNav";
+import RepricerTemplates from "@/components/RepricerTemplates";
+import type { TemplateReport } from "@/components/RepricerTemplates";
 import PriceHistoryDialog, { signedMoney } from "@/components/PriceHistoryDialog";
 import type { HistoryBook, HistoryEntry } from "@/components/PriceHistoryDialog";
 
@@ -162,6 +165,8 @@ export default function Repricer() {
   const [job, setJob] = useState<RepricerJob | null>(null);
   const [listings, setListings] = useState<RepricerListing[]>([]);
   const [changes, setChanges] = useState<RepricerChange[]>([]);
+  const [templates, setTemplates] = useState<RepricerTemplate[]>([]);
+  const [templateReport, setTemplateReport] = useState<TemplateReport[]>([]);
   const [listingsAt, setListingsAt] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterKey>("all");
   const [search, setSearch] = useState("");
@@ -204,6 +209,8 @@ export default function Repricer() {
       setListings(data.listings);
       setListingsAt(data.listingsAt ?? null);
       setChanges(data.changes);
+      setTemplates(data.templates);
+      setTemplateReport(data.templateReport);
     } catch (e) {
       toast({ title: "Couldn't load the repricer", description: (e as Error).message, variant: "destructive" });
     }
@@ -484,12 +491,12 @@ export default function Repricer() {
                               {l.title}
                             </button>
                             <div className="text-xs text-muted-foreground">
-                              {cond ? CONDITION_LABELS[cond] : "Other condition"} · {l.sku}
+                              {l.fba ? "FBA · " : ""}{cond ? CONDITION_LABELS[cond] : "Other condition"} · {l.sku}
                             </div>
                           </td>
                           <td className="py-2 pr-3 tabular-nums">
                             {money(l.price)}
-                            <div className="text-xs text-muted-foreground">+ {money(l.myShipping ?? settings?.myShipping)} ship</div>
+                            <div className="text-xs text-muted-foreground">{l.fba ? "ships free" : `+ ${money(l.myShipping ?? settings?.myShipping)} ship`}</div>
                             {l.changeCount > 0 && (
                               <button
                                 type="button"
@@ -526,7 +533,7 @@ export default function Repricer() {
                           <td className="py-2 pr-3">
                             {settings && <MinMaxEditor listing={l} settings={settings} onSave={(mn, mx) => saveMinMax(l.sku, mn, mx)} />}
                           </td>
-                          <td className="py-2 text-muted-foreground">{l.status ?? "Not checked yet"}</td>
+                          <td className="py-2 text-muted-foreground">{l.templateName && `${l.templateName}: `}{l.status ?? "Not checked yet"}</td>
                         </tr>
                       );
                     })}
@@ -541,6 +548,8 @@ export default function Repricer() {
             )}
           </CardContent>
         </Card>
+
+        <RepricerTemplates templates={templates} report={templateReport} onChanged={load} />
 
         <div className="grid gap-6 lg:grid-cols-2">
           {draft && (

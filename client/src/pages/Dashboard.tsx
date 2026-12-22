@@ -68,6 +68,7 @@ interface Summary {
     suppliesPerOrder: number | null;
     rows: ProfitRow[];
     charges: AccountCharge[];
+    skuCosts: Record<string, number>;
   };
   inventory: {
     books: number;
@@ -252,7 +253,7 @@ export default function Dashboard() {
     const p = data.profit;
     const { from, to } = monthRange();
     const supplies = p.settings.suppliesPerOrder ?? p.suppliesPerOrder ?? 0;
-    return summarizeProfit(p.rows, p.charges, p.settings, supplies, from, to);
+    return summarizeProfit(p.rows, p.charges, p.settings, supplies, from, to, "all", p.skuCosts);
   }, [data]);
 
   if (!adminKey) {

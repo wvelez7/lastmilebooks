@@ -210,6 +210,115 @@ sqlite.exec(`
     error TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
+  -- Listing, FBA, scouting and team features (shared/selling.ts).
+  CREATE TABLE IF NOT EXISTS suppliers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    code TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT ''
+  );
+  CREATE TABLE IF NOT EXISTS sku_costs (
+    sku TEXT PRIMARY KEY,
+    title TEXT NOT NULL DEFAULT '',
+    isbn13 TEXT,
+    buy_cost REAL,
+    supplier_id INTEGER,
+    purchased_at TEXT,
+    expires_at TEXT,
+    fulfillment TEXT NOT NULL DEFAULT 'mf',
+    listed_by TEXT,
+    listed_at TEXT,
+    condition TEXT
+  );
+  CREATE INDEX IF NOT EXISTS sku_costs_isbn ON sku_costs (isbn13);
+  CREATE TABLE IF NOT EXISTS note_phrases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    section TEXT NOT NULL,
+    text TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS expenses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date TEXT NOT NULL,
+    category TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    amount REAL NOT NULL,
+    repeats TEXT NOT NULL DEFAULT 'no',
+    until TEXT
+  );
+  CREATE TABLE IF NOT EXISTS team_members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    password TEXT NOT NULL,
+    permissions TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    last_seen_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS team_sessions (
+    token_hash TEXT PRIMARY KEY,
+    member_id INTEGER NOT NULL,
+    expires_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS api_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    ending TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS scouted_books (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    isbn13 TEXT NOT NULL,
+    title TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    trigger_name TEXT,
+    profit REAL,
+    buy_cost REAL NOT NULL DEFAULT 0,
+    supplier_id INTEGER,
+    quantity INTEGER NOT NULL DEFAULT 1,
+    lookup TEXT NOT NULL,
+    scouted_by TEXT NOT NULL,
+    batch_id INTEGER,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS fba_shipments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    step TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS abebooks_listings (
+    sku TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS market_orders (
+    key TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    order_id TEXT NOT NULL,
+    placed_at TEXT NOT NULL,
+    status TEXT NOT NULL,
+    total REAL,
+    fba INTEGER NOT NULL DEFAULT 0,
+    items TEXT NOT NULL,
+    mcf TEXT
+  );
+  CREATE INDEX IF NOT EXISTS market_orders_placed ON market_orders (placed_at);
+  CREATE TABLE IF NOT EXISTS repricer_templates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    position INTEGER NOT NULL DEFAULT 0,
+    data TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS item_photos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL,
+    photo TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS item_photos_item ON item_photos (item_id);
 `);
 
 // Columns added after a table was first created, which CREATE TABLE IF NOT
@@ -228,10 +337,26 @@ addColumn("pickup_requests", "calendar_event_id", "TEXT");
 addColumn("pickup_requests", "full_service", "INTEGER NOT NULL DEFAULT 0");
 addColumn("pickup_requests", "custom_date", "INTEGER NOT NULL DEFAULT 0");
 addColumn("ebay_repricer", "base_price", "REAL");
+addColumn("inventory_items", "abebooks_sku", "TEXT");
+addColumn("inventory_items", "fba", "INTEGER NOT NULL DEFAULT 0");
+addColumn("repricer_listings", "fba", "INTEGER NOT NULL DEFAULT 0");
+addColumn("repricer_listings", "template_name", "TEXT");
+addColumn("batch_items", "fulfillment", "TEXT NOT NULL DEFAULT 'mf'");
+addColumn("batch_items", "buy_cost", "REAL");
+addColumn("batch_items", "supplier_id", "INTEGER");
+addColumn("batch_items", "purchased_at", "TEXT");
+addColumn("batch_items", "expires_at", "TEXT");
+addColumn("batch_items", "listed_by", "TEXT");
+addColumn("batch_items", "fba_fee", "REAL");
+addColumn("batch_items", "restock", "INTEGER NOT NULL DEFAULT 0");
+addColumn("batch_items", "list_abebooks", "INTEGER NOT NULL DEFAULT 0");
+addColumn("batch_items", "abebooks_price", "REAL");
+addColumn("batch_items", "abebooks_result", "TEXT");
 addColumn("repricer_listings", "amazon_min", "REAL");
 addColumn("repricer_listings", "amazon_max", "REAL");
 
 export const db = drizzle(sqlite);
+export { sqlite };
 
 export interface IStorage {
   createPickupRequest(req: InsertPickupRequest): Promise<PickupRequest>;

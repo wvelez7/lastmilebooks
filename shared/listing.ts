@@ -94,6 +94,12 @@ export const SKU_TOKENS = [
   { token: "{ISBN}", meaning: "ISBN-13" },
   { token: "{ASIN}", meaning: "Amazon ASIN" },
   { token: "{BATCH}", meaning: "batch number" },
+  { token: "{COST}", meaning: "what the book cost you, like 1.50" },
+  { token: "{RANK}", meaning: "Amazon sales rank in thousands, like 250K" },
+  { token: "{SUPPLIER}", meaning: "supplier's code" },
+  { token: "{BOUGHT}", meaning: "date bought, like 261109" },
+  { token: "{BY}", meaning: "initials of who scanned it" },
+  { token: "{SHIP}", meaning: "FBA or MF" },
 ] as const;
 
 // Box first, so a sold book's SKU says where to find it.
@@ -129,6 +135,21 @@ export interface SkuParts {
   asin: string | null;
   batchId: number;
   box: string;
+  buyCost?: number | null;
+  salesRank?: number | null;
+  supplierCode?: string | null;
+  purchasedAt?: string | null; // yyyy-mm-dd
+  listedBy?: string | null;
+  fulfillment?: "mf" | "fba";
+}
+
+export function initials(name: string | null | undefined): string {
+  return (name ?? "")
+    .split(/\s+/)
+    .map((w) => w.replace(/[^A-Za-z0-9]/g, "").charAt(0))
+    .join("")
+    .toUpperCase()
+    .slice(0, 3);
 }
 
 // The date where the books are, not the server's clock (UTC), so an evening
@@ -156,6 +177,12 @@ export function buildSku(template: string, p: SkuParts): string {
     "{ASIN}": p.asin ?? "",
     "{BATCH}": String(p.batchId),
     "{BOX}": p.box,
+    "{COST}": p.buyCost == null ? "" : p.buyCost.toFixed(2),
+    "{RANK}": p.salesRank == null ? "" : `${Math.max(1, Math.round(p.salesRank / 1000))}K`,
+    "{SUPPLIER}": p.supplierCode ?? "",
+    "{BOUGHT}": p.purchasedAt ? p.purchasedAt.slice(2).replace(/-/g, "") : "",
+    "{BY}": initials(p.listedBy),
+    "{SHIP}": p.fulfillment === "fba" ? "FBA" : "MF",
   };
   // An empty token (no box yet) would leave "--"; close the gap instead. Never
   // cut short: the running count is usually last, and cutting it off could
@@ -179,6 +206,12 @@ export function longestSku(template: string): string {
     asin: "B000000000",
     batchId: 9999,
     box: "BOX1",
+    buyCost: 99.99,
+    salesRank: 9_999_000,
+    supplierCode: "SUPPLY",
+    purchasedAt: "2026-12-31",
+    listedBy: "A B C",
+    fulfillment: "fba",
   });
 }
 
@@ -191,9 +224,21 @@ export const batchDefaultsSchema = z.object({
   quantity: z.number().int().min(1).max(99),
   amazon: z.boolean(), // list on Amazon
   ebay: z.boolean(), // list on eBay
+  abebooks: z.boolean().default(false),
+  fulfillment: z.enum(["mf", "fba"]).default("mf"), // who ships the Amazon copies
+  buyCost: z.number().min(0).max(100_000).nullable().default(null),
+  supplierId: z.number().int().nullable().default(null),
+  purchasedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
 });
 
 export type BatchDefaults = z.infer<typeof batchDefaultsSchema>;
+
+// Saved sets of defaults, like "Textbooks, FBA", to start a batch from.
+export const batchPresetSchema = z.object({
+  name: z.string().trim().min(1, "Name the preset").max(40),
+  defaults: batchDefaultsSchema,
+});
+export type BatchPreset = z.infer<typeof batchPresetSchema>;
 
 export const DEFAULT_BATCH_DEFAULTS: BatchDefaults = {
   box: "",
@@ -202,6 +247,11 @@ export const DEFAULT_BATCH_DEFAULTS: BatchDefaults = {
   quantity: 1,
   amazon: true,
   ebay: false,
+  abebooks: false,
+  fulfillment: "mf",
+  buyCost: null,
+  supplierId: null,
+  purchasedAt: null,
 };
 
 const price = z.number().min(MIN_PRICE, `Price must be at least $${MIN_PRICE}`).max(10_000);
@@ -218,6 +268,13 @@ export const batchItemPatchSchema = z
     ebayPrice: price.nullable(),
     listAmazon: z.boolean(),
     listEbay: z.boolean(),
+    listAbebooks: z.boolean(),
+    abebooksPrice: price.nullable(),
+    fulfillment: z.enum(["mf", "fba"]),
+    buyCost: z.number().min(0).max(100_000).nullable(),
+    supplierId: z.number().int().nullable(),
+    purchasedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    expiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   })
   .partial();
 
@@ -254,6 +311,17 @@ export interface BatchItem {
   amazonResult: ListResult | null;
   ebayResult: ListResult | null;
   createdAt: string;
+  fulfillment: "mf" | "fba";
+  buyCost: number | null;
+  supplierId: number | null;
+  purchasedAt: string | null;
+  expiresAt: string | null;
+  listedBy: string | null;
+  fbaFee: number | null;
+  restock: boolean;
+  listAbebooks: boolean;
+  abebooksPrice: number | null;
+  abebooksResult: ListResult | null;
 }
 
 // What a scanned SKU label belongs to, for checking a book before shipping.
@@ -281,12 +349,17 @@ export interface BatchDetail extends Batch {
 }
 
 // Why a book can't be listed as set, or null when it's ready.
-export function itemProblem(item: Pick<BatchItem, "listAmazon" | "listEbay" | "amazonPrice" | "ebayPrice" | "amazon">): string | null {
-  if (!item.listAmazon && !item.listEbay) {
+export function itemProblem(
+  item: Pick<BatchItem, "listAmazon" | "listEbay" | "listAbebooks" | "amazonPrice" | "ebayPrice" | "abebooksPrice" | "amazon" | "buyCost">,
+  requireBuyCost = false,
+): string | null {
+  if (requireBuyCost && item.buyCost === null) return "Needs a buy cost";
+  if (!item.listAmazon && !item.listEbay && !item.listAbebooks) {
     return item.amazon?.restriction ? "Restricted on Amazon; tick eBay or remove" : "Not set to list anywhere";
   }
   if (item.listAmazon && !item.amazon) return "Not on Amazon";
   if (item.listAmazon && item.amazonPrice === null) return "Needs an Amazon price";
   if (item.listEbay && item.ebayPrice === null) return "Needs an eBay price";
+  if (item.listAbebooks && item.abebooksPrice === null) return "Needs an AbeBooks price";
   return null;
 }

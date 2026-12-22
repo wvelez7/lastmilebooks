@@ -8,6 +8,8 @@
 //   4. sends the new prices to Amazon, but only while switched on; while off
 //      it shows what it would do.
 // Runs on its own every few hours while switched on (startRepricer).
+// Templates (shared/selling.ts) can aim some listings elsewhere, FBA ones
+// included. Without any, everything works as above.
 import { asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { repricerChanges, repricerListings } from "@shared/schema";
 import type { RepricerListingRow } from "@shared/schema";
@@ -20,11 +22,15 @@ import {
   repricerSettingsSchema,
 } from "@shared/repricer";
 import type { PriceChangeTotals, RepricerChange, RepricerJob, RepricerListing, RepricerSettings } from "@shared/repricer";
-import { db } from "../storage";
+import { floorPrice, repricerTemplateSchema, templateFits, templateRunsNow } from "@shared/selling";
+import type { RepricerTemplate, RepricerTemplateInput } from "@shared/selling";
+import { db, sqlite } from "../storage";
 import * as amazon from "./amazon";
 import type { ItemOffers } from "./amazon";
 import { fetchReportOfType, parseFlatFile } from "./amazonReturns";
 import { parseCsv } from "./ebayReport";
+import { getScanSettings } from "./listings";
+import { costInputs, skuCostMap } from "./selling";
 import { inventoryStore } from "./store";
 import { isXlsx, readFirstSheet } from "./xlsx";
 
@@ -170,6 +176,121 @@ export function placeholderDecision(
   };
 }
 
+// ---- Templates --------------------------------------------------------------------
+
+export function listTemplates(): RepricerTemplate[] {
+  const rows = sqlite.prepare("SELECT id, data FROM repricer_templates ORDER BY position, id").all() as { id: number; data: string }[];
+  return rows.map((r) => ({ id: r.id, ...repricerTemplateSchema.parse(JSON.parse(r.data)) }));
+}
+
+// The whole list in order, since the first that fits a book wins.
+export function saveTemplates(templates: RepricerTemplateInput[]): RepricerTemplate[] {
+  sqlite.transaction(() => {
+    sqlite.prepare("DELETE FROM repricer_templates").run();
+    const add = sqlite.prepare("INSERT INTO repricer_templates (position, data) VALUES (?, ?)");
+    templates.forEach((t, i) => add.run(i, JSON.stringify(t)));
+  })();
+  return listTemplates();
+}
+
+const AT_FLOOR = "At min: this template's floor";
+const pricesFba = () => listTemplates().some((t) => t.enabled && t.channel === "fba");
+
+// Exported for testing. The same offers and min/max as the main rule, but aimed
+// where the template says and never under its floor.
+export function templateDecision(
+  l: Parameters<typeof decidePrice>[0] & { fba: boolean },
+  item: ItemOffers,
+  t: RepricerTemplateInput,
+  s: RepricerSettings,
+  buyCost: number | null,
+  now: Date,
+): Decision {
+  // Lets the main rule find our offer, the Buy Box and any failed check.
+  const base = decidePrice({ ...l, minPrice: 0.99, maxPrice: 100_000, minMaxSource: "manual", amazonMin: null, amazonMax: null }, item, s, now.getTime());
+  const myShipping = l.fba ? 0 : base.myShipping;
+  const leave = (status: string): Decision => ({ ...base, myShipping, target: null, status });
+  const myCondition = normalizeCondition(l.condition);
+  if (item.error || !myCondition) return leave(base.status);
+  if (!templateRunsNow(t, now)) return leave("Outside this template's hours");
+  const floor = floorPrice(t, costInputs(l.fba ? "fba" : "mf", buyCost, null), getScanSettings());
+  if (floor === null) return leave("Needs a buy cost before this template can price it");
+
+  // A min/max typed on the book wins, then the template's own, then the usual one.
+  const usual = effectiveMinMax(l, s, now.getTime());
+  const own = usual.source === "manual";
+  const min = round(Math.max(own ? usual.min : (t.minPrice ?? usual.min), floor, l.amazonMin ?? 0));
+  const max = round(Math.min(own ? usual.max : (t.maxPrice ?? Math.max(usual.max, min)), l.amazonMax ?? Infinity));
+  if (min > max) return leave(`Min ${min.toFixed(2)} is above max ${max.toFixed(2)}`);
+  const clamp = (p: number) => round(Math.min(max, Math.max(min, p)));
+
+  // Unflagged offers at our exact price in our condition are ours (see decidePrice).
+  const flagged = item.offers.some((o) => o.mine);
+  const isMine = (o: ItemOffers["offers"][number]) =>
+    o.mine || (!flagged && o.sellerId === null && o.fba === l.fba && Math.abs(o.price - l.price) < 0.01 && normalizeCondition(o.condition) === myCondition);
+  const rivals = item.offers
+    .filter((o) => !isMine(o))
+    .filter((o) => (t.compareWith === "lowest_mf" ? !o.fba : t.compareWith === "lowest_fba" ? o.fba : true))
+    .filter((o) => {
+      const c = normalizeCondition(o.condition);
+      return c !== null && (s.sameConditionOnly ? c === myCondition : rank(c) <= rank(myCondition));
+    })
+    .filter((o) => s.minFeedbackPercent === 0 || o.feedbackPercent === null || o.feedbackPercent >= s.minFeedbackPercent)
+    .sort((a, b) => a.price + a.shipping - (b.price + b.shipping));
+
+  let landed: number | null = null;
+  let label = "";
+  if (t.compareWith === "buy_box") {
+    if (base.hasBuyBox) return { ...base, myShipping, target: clamp(l.price), status: "You have the Buy Box: kept" };
+    landed = base.buyBoxPrice;
+    label = "Buy Box";
+  } else if (rivals[0]) {
+    landed = round(rivals[0].price + rivals[0].shipping);
+    label = `${rivals[0].fba ? "FBA" : "MF"} ${conditionLabel(normalizeCondition(rivals[0].condition)!)}`;
+  }
+  if (landed === null) {
+    return { ...base, myShipping, competitorPrice: null, competitorLabel: null, competitors: 0, target: s.noCompetition === "max" ? max : clamp(l.price), status: "Nothing to compare with" };
+  }
+  const step = t.unit === "%" ? landed * (t.amount / 100) : t.amount;
+  const aim = t.direction === "match" ? landed : t.direction === "above" ? landed + step : landed - step;
+  const wanted = round(aim - myShipping);
+  return {
+    ...base,
+    myShipping,
+    competitorPrice: landed,
+    competitorLabel: label,
+    competitors: rivals.length,
+    target: clamp(wanted),
+    status: wanted < min ? (min === round(floor) ? AT_FLOOR : "At min") : wanted > max ? "At max" : `Following the ${label} price`,
+  };
+}
+
+export interface TemplateReport {
+  name: string;
+  books: number;
+  withBuyBox: number;
+  atFloor: number;
+  changes30Days: number;
+  averagePrice: number | null;
+}
+
+export function templateReport(): TemplateReport[] {
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const recent = listChanges(100_000).filter((c) => !c.error && c.createdAt >= since);
+  const listings = listListings(true);
+  return listTemplates().map((t) => {
+    const mine = listings.filter((l) => l.templateName === t.name);
+    return {
+      name: t.name,
+      books: mine.length,
+      withBuyBox: mine.filter((l) => l.hasBuyBox).length,
+      atFloor: mine.filter((l) => l.status === AT_FLOOR).length,
+      changes30Days: recent.filter((c) => c.reason.startsWith(`${t.name}: `)).length,
+      averagePrice: mine.length ? round(mine.reduce((n, l) => n + l.price, 0) / mine.length) : null,
+    };
+  });
+}
+
 // ---- Listings from Amazon's report ---------------------------------------
 
 // item-condition in the listings report.
@@ -187,11 +308,14 @@ function openDate(s: string | undefined): string | null {
   return m ? `${m[1]}T${m[2] ?? "00:00:00"}Z` : null;
 }
 
-// Exported for testing. Books you ship yourself that are for sale now.
-export function parseListingsReport(text: string) {
+const isFbaRow = (r: Record<string, string>) => Boolean(r.fulfillmentchannel) && r.fulfillmentchannel.toUpperCase() !== "DEFAULT";
+
+// Exported for testing. Books you ship yourself that are for sale now, plus
+// FBA ones when a template prices them (Amazon's report has no FBA stock count).
+export function parseListingsReport(text: string, withFba = false) {
   return parseFlatFile(text)
     .filter((r) => (r.status ?? "Active").toLowerCase() === "active")
-    .filter((r) => !r.fulfillmentchannel || r.fulfillmentchannel.toUpperCase() === "DEFAULT")
+    .filter((r) => withFba || !isFbaRow(r))
     .map((r) => ({
       sku: r.sellersku,
       asin: r.asin1 || r.productid || "",
@@ -200,8 +324,9 @@ export function parseListingsReport(text: string) {
       price: Number(r.price),
       quantity: Number(r.quantity) || 0,
       openedAt: openDate(r.opendate),
+      fba: isFbaRow(r),
     }))
-    .filter((r) => r.sku && r.asin && Number.isFinite(r.price) && r.price > 0 && r.quantity > 0);
+    .filter((r) => r.sku && r.asin && Number.isFinite(r.price) && r.price > 0 && (r.fba || r.quantity > 0));
 }
 
 function saveListings(found: ReturnType<typeof parseListingsReport>): void {
@@ -211,7 +336,7 @@ function saveListings(found: ReturnType<typeof parseListingsReport>): void {
       const existing = tx.select().from(repricerListings).where(eq(repricerListings.sku, l.sku)).get();
       if (existing) {
         tx.update(repricerListings)
-          .set({ asin: l.asin, title: l.title, condition: l.condition, price: l.price, quantity: l.quantity, openedAt: l.openedAt, active: true })
+          .set({ asin: l.asin, title: l.title, condition: l.condition, price: l.price, quantity: l.quantity, openedAt: l.openedAt, fba: l.fba, active: true })
           .where(eq(repricerListings.sku, l.sku))
           .run();
       } else {
@@ -229,7 +354,7 @@ const LISTINGS_AT_KEY = "amazon_listings_refreshed_at";
 // Refreshes the stored listings without repricing anything; the profit page
 // uses it for what your listed books are worth.
 export async function refreshListings(): Promise<number> {
-  const found = parseListingsReport(await fetchReportOfType("GET_MERCHANT_LISTINGS_ALL_DATA"));
+  const found = parseListingsReport(await fetchReportOfType("GET_MERCHANT_LISTINGS_ALL_DATA"), pricesFba());
   if (found.length === 0) throw new Error("Amazon's listings report had no books you ship yourself");
   saveListings(found);
   inventoryStore.setState(LISTINGS_AT_KEY, new Date().toISOString());
@@ -302,7 +427,8 @@ async function run(): Promise<void> {
   });
   inventoryStore.setState(LAST_RUN_KEY, job.startedAt!);
   try {
-    const found = parseListingsReport(await fetchReportOfType("GET_MERCHANT_LISTINGS_ALL_DATA"));
+    const templates = listTemplates();
+    const found = parseListingsReport(await fetchReportOfType("GET_MERCHANT_LISTINGS_ALL_DATA"), pricesFba());
     if (found.length === 0) throw new Error("Amazon's listings report had no books you ship yourself");
     saveListings(found);
     inventoryStore.setState(LISTINGS_AT_KEY, new Date().toISOString());
@@ -341,10 +467,16 @@ async function run(): Promise<void> {
 
     job.step = settings.enabled ? "Updating prices on Amazon" : "Working out prices (switched off, nothing sent)";
     const now = new Date().toISOString();
+    const costs = skuCostMap();
     for (const row of rows) {
+      const template = templates.find((t) => templateFits(t, row, new Date(now)));
+      if (row.fba && !template) {
+        db.update(repricerListings).set({ status: "No FBA template covers this book", templateName: null, targetPrice: null, checkedAt: now }).where(eq(repricerListings.sku, row.sku)).run();
+        continue;
+      }
       const item = offers.get(`${row.condition === "new"}:${row.asin}`) ?? { asin: row.asin, offers: [], buyBox: null, error: null };
       let d: Decision;
-      const placeholder = unread.has(row.sku) || !isPlaceholder(row.price) ? null : placeholderDecision(row, item, settings);
+      const placeholder = unread.has(row.sku) || row.fba || !isPlaceholder(row.price) ? null : placeholderDecision(row, item, settings);
       if (placeholder) {
         // The min is set by hand to 20% under the matched price.
         db.update(repricerListings)
@@ -352,6 +484,9 @@ async function run(): Promise<void> {
           .where(eq(repricerListings.sku, row.sku))
           .run();
         d = placeholder;
+      } else if (template && !unread.has(row.sku)) {
+        const listing = { ...row, minMaxSource: row.minMaxSource as RepricerListing["minMaxSource"] };
+        d = templateDecision(listing, item, template, settings, costs[row.sku] ?? null, new Date(now));
       } else {
         d = unread.has(row.sku)
           ? { ...decidePrice({ ...row, minMaxSource: row.minMaxSource as RepricerListing["minMaxSource"] }, item, settings), target: null, status: "Couldn't read Amazon's min/max: left alone" }
@@ -367,6 +502,7 @@ async function run(): Promise<void> {
         myShipping: d.myShipping,
         targetPrice: d.target,
         status: d.status,
+        templateName: template?.name ?? null,
         checkedAt: now,
       };
       if (d.target !== null && Math.abs(d.target - row.price) >= 0.01) {
@@ -389,7 +525,7 @@ async function run(): Promise<void> {
               oldPrice: row.price,
               newPrice: d.target,
               competitorPrice: d.competitorPrice,
-              reason: d.status,
+              reason: template ? `${template.name}: ${d.status}` : d.status,
               error,
             })
             .run();
@@ -467,7 +603,8 @@ function changeTotals(): Map<string, PriceChangeTotals> {
   return new Map(rows.map(({ key, ...t }) => [key, t]));
 }
 
-export function listListings(): RepricerListing[] {
+// FBA books are left out unless asked for: their stock is Amazon's to count.
+export function listListings(withFba = false): RepricerListing[] {
   const totals = changeTotals();
   return db
     .select()
@@ -475,6 +612,7 @@ export function listListings(): RepricerListing[] {
     .where(eq(repricerListings.active, true))
     .orderBy(asc(repricerListings.title))
     .all()
+    .filter((r) => withFba || !r.fba)
     .map(({ active: _active, ...r }) => ({
       ...r,
       minMaxSource: r.minMaxSource as RepricerListing["minMaxSource"],
@@ -538,7 +676,7 @@ export function setMinMax(sku: string, min: number | null, max: number | null): 
     .set(min === null || max === null ? { minPrice: null, maxPrice: null, minMaxSource: null } : { minPrice: min, maxPrice: max, minMaxSource: "manual" })
     .where(eq(repricerListings.sku, sku))
     .run();
-  return listListings().find((l) => l.sku === sku) ?? null;
+  return listListings(true).find((l) => l.sku === sku) ?? null;
 }
 
 export class MinMaxFileError extends Error {}

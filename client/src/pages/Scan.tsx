@@ -4,7 +4,8 @@ import { Link } from "wouter";
 import type { EbayListingRow } from "@shared/schema";
 import { computeAmazonProfit, computeProfit, DEFAULT_SCAN_SETTINGS, scanSettingsSchema, toIsbn13 } from "@shared/profit";
 import type { ScanSettings } from "@shared/profit";
-import { suggestedAmazonPrice } from "@shared/listing";
+import { estimateAmazonSale, inboundCostPerBook, priceBook, rankAlertFor } from "@shared/selling";
+import { researchLinks } from "@shared/listing";
 import type { AmazonBook, AmazonPrice, BatchDetail, BatchItem, SkuCheck } from "@shared/listing";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,9 @@ import {
 } from "./ScanBatch";
 import type { Api, BatchesResponse } from "./ScanBatch";
 import AdminNav from "@/components/AdminNav";
+import { useAdmin } from "@/lib/admin";
+import { playTone } from "@/lib/sound";
+import CameraScanner from "@/components/CameraScanner";
 
 // Phone page for checking books against the eBay store and Amazon's prices,
 // and listing them in batches (Batch tab), the way Accelerlist does.
@@ -36,6 +40,7 @@ import AdminNav from "@/components/AdminNav";
 
 const BATCH_STORAGE = "lmb-scan-batch";
 const AUTO_ADD_STORAGE = "lmb-scan-auto-add";
+const RAPID_STORAGE = "lmb-scan-rapid";
 const RESCAN_MS = 3000; // ignore the same barcode while it's still in frame
 const MAX_ROWS = 100;
 
@@ -63,8 +68,29 @@ interface LookupResponse {
   amazon: AmazonBook | null;
   amazonError: string | null;
   amazonAvailable: boolean;
-  canList: { amazon: boolean; ebay: boolean };
+  canList: { amazon: boolean; ebay: boolean; abebooks: boolean };
   skuCheck: SkuCheck | null;
+}
+
+interface QueuedScan {
+  id: number;
+  code: string;
+  state: "waiting" | "added" | "failed";
+  text: string;
+}
+
+const RESEARCH_LABELS = { amazon: "Amazon offers", keepa: "Keepa", ebay_sold: "eBay sold" } as const;
+
+function openResearch(code: string, asin: string | null, wanted: (keyof typeof RESEARCH_LABELS)[]) {
+  const isbn13 = toIsbn13(code);
+  if (!isbn13) return;
+  const links = researchLinks(isbn13, asin);
+  for (const w of wanted) {
+    const link = links.find((l) => l.label === RESEARCH_LABELS[w]);
+    // One tab for each kind, reused on the next scan.
+    const tab = link && window.open(link.url, `lmb-research-${w}`);
+    if (tab) tab.opener = null;
+  }
 }
 
 function readStored(key: string): string | null {
@@ -188,7 +214,11 @@ function landed(p: AmazonPrice | null): string {
 }
 
 function AmazonCard({ book, settings }: { book: AmazonBook; settings: ScanSettings }) {
-  const suggested = suggestedAmazonPrice(book, settings);
+  const { prefs } = useAdmin().basics;
+  const costs = { buyCost: null, fbaFee: prefs.fbaFeeEstimate, inboundCost: inboundCostPerBook(prefs) };
+  const suggested = priceBook(prefs, book, { ...costs, fulfillment: "mf" }, settings);
+  const fbaPrice = priceBook(prefs, book, { ...costs, fulfillment: "fba" }, settings);
+  const alert = rankAlertFor(book.salesRank, prefs.rankAlerts);
   const p = suggested === null ? null : computeAmazonProfit(suggested, settings);
 
   return (
@@ -201,6 +231,11 @@ function AmazonCard({ book, settings }: { book: AmazonBook; settings: ScanSettin
             <div className="font-medium leading-snug">{book.title || book.asin}</div>
             <div className="mt-1 text-sm" data-testid="text-sales-rank">
               {book.salesRank === null ? "No sales rank" : `Rank #${book.salesRank.toLocaleString()} in Books`}
+              {alert && (
+                <Badge className="ml-2" variant={alert.tone === "good" ? "default" : alert.tone === "bad" ? "destructive" : "secondary"}>
+                  {alert.label}
+                </Badge>
+              )}
             </div>
           </div>
         </div>
@@ -229,11 +264,11 @@ function AmazonCard({ book, settings }: { book: AmazonBook; settings: ScanSettin
         {p && (
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <div className="text-xs text-muted-foreground">Matching lowest used</div>
+              <div className="text-xs text-muted-foreground">By your pricing rule</div>
               <div className="text-2xl font-semibold tabular-nums" data-testid="text-amazon-suggested">{money(p.price)}</div>
             </div>
             <div>
-              <div className="text-xs text-muted-foreground">Profit if sold</div>
+              <div className="text-xs text-muted-foreground">Profit if you ship it</div>
               <div
                 className={`text-2xl font-semibold tabular-nums ${p.profit < 0 ? "text-destructive" : "text-green-700 dark:text-green-400"}`}
                 data-testid="text-amazon-profit"
@@ -242,6 +277,11 @@ function AmazonCard({ book, settings }: { book: AmazonBook; settings: ScanSettin
               </div>
             </div>
           </div>
+        )}
+        {fbaPrice !== null && (
+          <p className="text-sm">
+            By FBA: {money(estimateAmazonSale(fbaPrice, { ...costs, fulfillment: "fba" }, settings).profit)} profit at {money(fbaPrice)}
+          </p>
         )}
         {p && (
           <details className="text-sm">
@@ -305,7 +345,7 @@ function LookupResult({
   batch: BatchDetail | null;
   settings: ScanSettings;
   ebayShipping: number | null;
-  canList: { amazon: boolean; ebay: boolean };
+  canList: { amazon: boolean; ebay: boolean; abebooks: boolean };
   api: Api;
   onAdd: () => Promise<void>;
   onItemChange: (item: BatchItem) => void;
@@ -410,77 +450,6 @@ function LookupResult({
           {lookup.marketError && <p className="text-sm text-destructive">Couldn't check eBay prices just now.</p>}
         </>
       )}
-    </div>
-  );
-}
-
-
-function CameraScanner({ onCode }: { onCode: (code: string) => void }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const onCodeRef = useRef(onCode);
-  onCodeRef.current = onCode;
-  const [on, setOn] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!on) return;
-    let cancelled = false;
-    let stop: (() => void) | undefined;
-    (async () => {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error("The camera only works on the https:// site.");
-        }
-        // Loaded here so the barcode code never weighs down the public site.
-        const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([
-          import("@zxing/browser"),
-          import("@zxing/library"),
-        ]);
-        const hints = new Map<number, unknown>([
-          [DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.UPC_A]],
-          [DecodeHintType.TRY_HARDER, true],
-        ]);
-        const reader = new BrowserMultiFormatReader(hints as never, { delayBetweenScanAttempts: 150 });
-        const controls = await reader.decodeFromConstraints(
-          { video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } },
-          videoRef.current!,
-          (result) => {
-            if (result) onCodeRef.current(result.getText());
-          },
-        );
-        if (cancelled) controls.stop();
-        else stop = () => controls.stop();
-      } catch (e) {
-        if (cancelled) return;
-        const denied = (e as Error).name === "NotAllowedError";
-        setError(denied ? "Camera permission is off. Allow it for this site, then try again." : (e as Error).message);
-        setOn(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-      stop?.();
-    };
-  }, [on]);
-
-  return (
-    <div className="space-y-2">
-      <div className={`relative overflow-hidden rounded-lg bg-black ${on ? "aspect-video" : "hidden"}`}>
-        <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
-        <div className="pointer-events-none absolute inset-x-6 top-1/2 h-0.5 bg-red-500/80" />
-      </div>
-      <Button
-        className="w-full"
-        variant={on ? "outline" : "default"}
-        onClick={() => {
-          setError(null);
-          setOn(!on);
-        }}
-        data-testid="button-camera"
-      >
-        {on ? "Stop camera" : "Scan with camera"}
-      </Button>
-      {error && <p className="text-sm text-destructive">{error}</p>}
     </div>
   );
 }
@@ -622,9 +591,20 @@ export default function Scan() {
   const [batch, setBatch] = useState<BatchDetail | null>(null);
   const [added, setAdded] = useState<BatchItem | null>(null);
   const [autoAdd, setAutoAdd] = useState(() => readStored(AUTO_ADD_STORAGE) !== "off");
+  // Rapid scanning: scan the whole stack without waiting; books are looked up
+  // and added behind you, one after another.
+  const { me, basics } = useAdmin();
+  const { prefs } = basics;
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const [rapid, setRapid] = useState(() => readStored(RAPID_STORAGE) === "on");
+  const [queue, setQueue] = useState<QueuedScan[]>([]);
+  const queueTail = useRef<Promise<void>>(Promise.resolve());
   const lastScan = useRef({ code: "", at: 0 });
   const batchRef = useRef<BatchDetail | null>(null);
   batchRef.current = batch;
+  const rapidRef = useRef(rapid);
+  rapidRef.current = rapid && batch !== null && batch.status !== "listing";
   const autoAddRef = useRef(autoAdd);
   autoAddRef.current = autoAdd;
 
@@ -724,13 +704,22 @@ export default function Scan() {
     }
   }, [api, openBatch, toast]);
 
+  const changeItem = useCallback((item: BatchItem) => {
+    setBatch((b) => (b ? { ...b, items: b.items.map((i) => (i.id === item.id ? item : i)) } : b));
+    setAdded((a) => (a?.id === item.id ? item : a));
+  }, []);
+
   const addToBatch = useCallback(
-    async (found: LookupResponse) => {
+    async (found: LookupResponse): Promise<string | null> => {
       const target = batchRef.current;
-      if (!target) return;
+      if (!target) return "Start a batch first";
       try {
         const item: BatchItem = await api("POST", `/api/batches/${target.id}/items`, scanInfo(found));
         setAdded(item);
+        if (item.fulfillment === "fba" && item.amazon) {
+          // Not waited for: Amazon's own fee fills in when it comes.
+          void api("POST", `/api/batch-items/${item.id}/fba-fee`).then(changeItem, () => {});
+        }
         setBatch((b) => (b && b.id === item.batchId ? { ...b, items: [...b.items, item], itemCount: b.itemCount + 1 } : b));
         setOverview((o) =>
           o ? { ...o, batches: o.batches.map((b) => (b.id === item.batchId ? { ...b, itemCount: b.itemCount + 1 } : b)) } : o,
@@ -748,22 +737,45 @@ export default function Scan() {
             });
           }
         }
+        return null;
       } catch (e) {
         toast({ title: "Couldn't add to batch", description: (e as Error).message, variant: "destructive" });
+        return (e as Error).message;
       }
     },
-    [api, toast],
+    [api, toast, changeItem],
   );
-
-  const changeItem = useCallback((item: BatchItem) => {
-    setBatch((b) => (b ? { ...b, items: b.items.map((i) => (i.id === item.id ? item : i)) } : b));
-    setAdded((a) => (a?.id === item.id ? item : a));
-  }, []);
 
   const removeItem = useCallback((id: number) => {
     setBatch((b) => (b ? { ...b, items: b.items.filter((i) => i.id !== id), itemCount: b.itemCount - 1 } : b));
     setAdded((a) => (a?.id === id ? null : a));
   }, []);
+
+  const signal = useCallback((found: LookupResponse) => {
+    const p = prefsRef.current;
+    const alert = rankAlertFor(found.amazon?.salesRank ?? null, p.rankAlerts);
+    if (alert?.sound) playTone(alert.tone);
+  }, []);
+
+  const queueScan = useCallback(
+    (code: string) => {
+      const id = Date.now() + Math.random();
+      const mark = (patch: Partial<QueuedScan>) => setQueue((q) => q.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+      setQueue((q) => [{ id, code, state: "waiting" as const, text: "Waiting" }, ...q].slice(0, 200));
+      queueTail.current = queueTail.current.then(async () => {
+        mark({ text: "Looking it up…" });
+        try {
+          const found: LookupResponse = await api("GET", `/api/scan/lookup/${encodeURIComponent(code)}`);
+          signal(found);
+          const problem = await addToBatch(found);
+          mark(problem ? { state: "failed", text: problem } : { state: "added", text: found.amazon?.title ?? found.listings[0]?.title ?? "Added" });
+        } catch (e) {
+          mark({ state: "failed", text: (e as Error).message });
+        }
+      });
+    },
+    [api, addToBatch, signal],
+  );
 
   const scan = useCallback(
     async (raw: string) => {
@@ -773,12 +785,18 @@ export default function Scan() {
       if (code === lastScan.current.code && now - lastScan.current.at < RESCAN_MS) return;
       lastScan.current = { code, at: now };
       navigator.vibrate?.(60);
+      if (rapidRef.current && toIsbn13(code)) {
+        queueScan(code);
+        return;
+      }
       setLooking(true);
       setAdded(null);
       try {
         const found: LookupResponse = await api("GET", `/api/scan/lookup/${encodeURIComponent(code)}`);
         setLookup(found);
         setScanCount((n) => n + 1);
+        signal(found);
+        openResearch(code, found.amazon?.asin ?? null, prefsRef.current.openResearch);
         const target = batchRef.current;
         if (autoAddRef.current && target && target.status !== "listing" && toIsbn13(code)) await addToBatch(found);
       } catch (e) {
@@ -787,7 +805,7 @@ export default function Scan() {
         setLooking(false);
       }
     },
-    [api, toast, addToBatch],
+    [api, toast, addToBatch, queueScan, signal],
   );
 
   if (!adminKey) {
@@ -826,7 +844,7 @@ export default function Scan() {
 
   const settings = data?.settings ?? DEFAULT_SCAN_SETTINGS;
   const ebayShipping = typicalShipping(data?.listings ?? []);
-  const canList = overview?.canList ?? { amazon: false, ebay: false };
+  const canList = overview?.canList ?? { amazon: false, ebay: false, abebooks: false };
   const status = data?.status;
   const needle = filter.trim().toLowerCase();
   const matching = (data?.listings ?? []).filter((l) =>
@@ -854,7 +872,7 @@ export default function Scan() {
             Batch{batch ? ` (${batch.items.filter((i) => i.status !== "listed").length})` : ""}
           </TabsTrigger>
           <TabsTrigger value="inventory" data-testid="tab-inventory">eBay</TabsTrigger>
-          <TabsTrigger value="settings" data-testid="tab-settings">Settings</TabsTrigger>
+          {me.owner && <TabsTrigger value="settings" data-testid="tab-settings">Settings</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="scan" className="space-y-4">
@@ -881,6 +899,20 @@ export default function Scan() {
               Add every scan
             </label>
           </div>
+          {batch && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={rapid}
+                onChange={(e) => {
+                  setRapid(e.target.checked);
+                  writeStored(RAPID_STORAGE, e.target.checked ? "on" : "off");
+                }}
+                data-testid="checkbox-rapid"
+              />
+              Rapid scan: keep scanning, books are added behind you
+            </label>
+          )}
           {batch && batch.status !== "listing" && (
             <BoxField batch={batch} api={api} onBatchChange={(next) => setBatch(next)} />
           )}
@@ -904,10 +936,37 @@ export default function Scan() {
               onChange={(e) => setTyped(e.target.value)}
               data-testid="input-code"
             />
-            <Button type="submit" variant="secondary" disabled={!typed.trim() || looking} data-testid="button-lookup">
+            <Button type="submit" variant="secondary" disabled={!typed.trim() || (looking && !rapid)} data-testid="button-lookup">
               Look up
             </Button>
           </form>
+
+          {rapid && queue.length > 0 && (
+            <div className="rounded-md border p-3 text-sm" data-testid="section-queue">
+              <div className="flex justify-between gap-3 font-medium">
+                <span>
+                  {queue.filter((q) => q.state === "added").length} added, {queue.filter((q) => q.state === "waiting").length} waiting
+                </span>
+                <button
+                  type="button"
+                  className="font-normal text-muted-foreground underline"
+                  onClick={() => setQueue((q) => q.filter((x) => x.state === "waiting"))}
+                >
+                  Clear
+                </button>
+              </div>
+              <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">
+                {queue.map((q) => (
+                  <li key={q.id} className={q.state === "failed" ? "text-destructive" : q.state === "waiting" ? "text-muted-foreground" : ""}>
+                    <span className="line-clamp-1">
+                      {q.state === "added" ? "✓ " : q.state === "failed" ? "✗ " : ""}
+                      {q.code} · {q.text}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {looking && <p className="text-sm text-muted-foreground">Looking it up…</p>}
 
@@ -921,7 +980,7 @@ export default function Scan() {
               ebayShipping={ebayShipping}
               canList={canList}
               api={api}
-              onAdd={() => addToBatch(lookup)}
+              onAdd={async () => void (await addToBatch(lookup))}
               onItemChange={changeItem}
               onItemDelete={removeItem}
               onNewBatch={newBatch}
