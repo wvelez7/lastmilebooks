@@ -1,9 +1,12 @@
-import { Switch, Route, Router } from "wouter";
+import { lazy, Suspense } from "react";
+import { Switch, Route, Router, useLocation } from "wouter";
 import { useHashLocation } from "wouter/use-hash-location";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import AdminGate from "@/components/AdminGate";
+import { ADMIN_PAGES } from "@/lib/adminPages";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/Home";
 import Inventory from "@/pages/Inventory";
@@ -16,19 +19,44 @@ import Profit from "@/pages/Profit";
 import Dashboard from "@/pages/Dashboard";
 import Goodwill from "@/pages/Goodwill";
 
+// Loaded only when opened, so the public site stays light.
+const Scout = lazy(() => import("@/pages/Scout"));
+const Orders = lazy(() => import("@/pages/Orders"));
+const Fba = lazy(() => import("@/pages/Fba"));
+const Money = lazy(() => import("@/pages/Money"));
+const Settings = lazy(() => import("@/pages/Settings"));
+
+function AdminRouter() {
+  return (
+    <AdminGate>
+      <Suspense fallback={null}>
+        <Switch>
+          <Route path="/admin" component={Dashboard} />
+          <Route path="/scout" component={Scout} />
+          <Route path="/inventory" component={Inventory} />
+          <Route path="/scan" component={Scan} />
+          <Route path="/orders" component={Orders} />
+          <Route path="/fba/:id?" component={Fba} />
+          <Route path="/supplies" component={Supplies} />
+          <Route path="/returns" component={Returns} />
+          <Route path="/repricer" component={Repricer} />
+          <Route path="/ebay-repricer" component={EbayRepricer} />
+          <Route path="/profit" component={Profit} />
+          <Route path="/money" component={Money} />
+          <Route path="/goodwill" component={Goodwill} />
+          <Route path="/settings" component={Settings} />
+        </Switch>
+      </Suspense>
+    </AdminGate>
+  );
+}
+
 function AppRouter() {
+  const [location] = useLocation();
+  if (ADMIN_PAGES.some((p) => location === p.href || location.startsWith(`${p.href}/`))) return <AdminRouter />;
   return (
     <Switch>
       <Route path="/" component={Home} />
-      <Route path="/admin" component={Dashboard} />
-      <Route path="/inventory" component={Inventory} />
-      <Route path="/scan" component={Scan} />
-      <Route path="/supplies" component={Supplies} />
-      <Route path="/returns" component={Returns} />
-      <Route path="/repricer" component={Repricer} />
-      <Route path="/ebay-repricer" component={EbayRepricer} />
-      <Route path="/profit" component={Profit} />
-      <Route path="/goodwill" component={Goodwill} />
       <Route component={NotFound} />
     </Switch>
   );

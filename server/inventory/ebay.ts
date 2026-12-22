@@ -79,6 +79,45 @@ export interface EbayOrder {
   creationDate: string;
   cancelStatus?: { cancelState?: string };
   lineItems: EbayLineItem[];
+  orderFulfillmentStatus?: string; // "NOT_STARTED" | "IN_PROGRESS" | "FULFILLED"
+  orderPaymentStatus?: string;
+  pricingSummary?: { total?: { value?: string } };
+  fulfillmentStartInstructions?: { shippingStep?: { shipTo?: EbayShipTo } }[];
+}
+
+export interface EbayShipTo {
+  fullName?: string;
+  primaryPhone?: { phoneNumber?: string };
+  contactAddress?: {
+    addressLine1?: string;
+    addressLine2?: string;
+    city?: string;
+    stateOrProvince?: string;
+    postalCode?: string;
+    countryCode?: string;
+  };
+}
+
+export async function getOrder(orderId: string): Promise<EbayOrder> {
+  const res = await fetch(`${API_HOST}/sell/fulfillment/v1/order/${encodeURIComponent(orderId)}`, {
+    headers: { Authorization: `Bearer ${await accessToken()}` },
+  });
+  if (!res.ok) throw new Error(`eBay order lookup failed: ${res.status} ${(await res.text()).slice(0, 300)}`);
+  return (await res.json()) as EbayOrder;
+}
+
+// Tells eBay (and the buyer) the whole order is on its way.
+export async function markShipped(order: EbayOrder, carrier: string, tracking: string): Promise<void> {
+  const res = await fetch(`${API_HOST}/sell/fulfillment/v1/order/${encodeURIComponent(order.orderId)}/shipping_fulfillment`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${await accessToken()}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      lineItems: order.lineItems.map((l) => ({ lineItemId: l.lineItemId, quantity: l.quantity })),
+      // eBay takes letters and numbers only.
+      ...(tracking ? { shippingCarrierCode: carrier, trackingNumber: tracking.replace(/[^A-Za-z0-9]/g, "") } : {}),
+    }),
+  });
+  if (!res.ok) throw new Error(`eBay didn't take the shipment: ${res.status} ${(await res.text()).slice(0, 300)}`);
 }
 
 export async function listOrdersSince(since: Date): Promise<EbayOrder[]> {
@@ -321,12 +360,45 @@ export interface NewListing {
   note: string;
   price: number;
   quantity: number;
+  photos?: string[]; // your own, as data URLs; the stock photo is used without them
+}
+
+// Puts one photo on eBay's servers and returns its address.
+async function uploadPhoto(dataUrl: string): Promise<string> {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(dataUrl);
+  if (!m) throw new Error("That photo isn't a JPG, PNG or WebP");
+  const form = new FormData();
+  form.append(
+    "XML Payload",
+    `<?xml version="1.0" encoding="utf-8"?><UploadSiteHostedPicturesRequest xmlns="urn:ebay:apis:eBLBaseComponents"><PictureSet>Supersize</PictureSet></UploadSiteHostedPicturesRequest>`,
+  );
+  form.append("image", new Blob([Buffer.from(m[2], "base64")], { type: m[1] }), "book.jpg");
+  const res = await fetch(`${API_HOST}/ws/api.dll`, {
+    method: "POST",
+    headers: {
+      "X-EBAY-API-CALL-NAME": "UploadSiteHostedPictures",
+      "X-EBAY-API-SITEID": "0",
+      "X-EBAY-API-COMPATIBILITY-LEVEL": "1193",
+      "X-EBAY-API-IAF-TOKEN": await accessToken(),
+    },
+    body: form,
+  });
+  const xml = await res.text();
+  const url = tag(xml, "FullURL");
+  if (!url) throw new Error(`eBay didn't take the photo: ${tag(xml, "LongMessage") ?? res.status}`);
+  return url;
 }
 
 // Fixed-price, good 'til cancelled. eBay's catalog fills in the book's details
 // and stock photo from the ISBN.
 export async function createListing(listing: NewListing): Promise<{ itemId: string; shippingPolicy: string }> {
   const policies = await defaultPolicies();
+  const photos: string[] = [];
+  for (const p of listing.photos ?? []) photos.push(await uploadPhoto(p));
+  const pictures = photos.length
+    ? `<PictureDetails>${photos.map((u) => `<PictureURL>${escapeXml(u)}</PictureURL>`).join("")}</PictureDetails>`
+    : "";
+  const stock = photos.length ? "false" : "true";
   // eBay rejects a condition description on new items.
   const note = listing.note && listing.conditionId !== 1000
     ? `<ConditionDescription>${escapeXml(listing.note)}</ConditionDescription>`
@@ -339,9 +411,9 @@ export async function createListing(listing: NewListing): Promise<{ itemId: stri
       `<PrimaryCategory><CategoryID>${BOOKS_CATEGORY}</CategoryID></PrimaryCategory>` +
       `<StartPrice currencyID="USD">${listing.price.toFixed(2)}</StartPrice>` +
       `<Quantity>${listing.quantity}</Quantity>` +
-      `<ConditionID>${listing.conditionId}</ConditionID>${note}` +
+      `<ConditionID>${listing.conditionId}</ConditionID>${note}${pictures}` +
       `<ProductListingDetails><ISBN>${listing.isbn13}</ISBN>` +
-      `<IncludeStockPhotoURL>true</IncludeStockPhotoURL><UseStockPhotoURLAsGallery>true</UseStockPhotoURLAsGallery>` +
+      `<IncludeStockPhotoURL>${stock}</IncludeStockPhotoURL><UseStockPhotoURLAsGallery>${stock}</UseStockPhotoURLAsGallery>` +
       `<IncludeeBayProductDetails>true</IncludeeBayProductDetails><UseFirstProduct>true</UseFirstProduct>` +
       `</ProductListingDetails>` +
       `<Country>US</Country><Currency>USD</Currency>` +

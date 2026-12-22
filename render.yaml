@@ -37,6 +37,14 @@ services:
         sync: false
       - key: AMAZON_REFRESH_TOKEN
         sync: false
+      - key: AMAZON_SELLER_ID
+        sync: false
+      - key: EBAY_POSTAL_CODE
+        sync: false
+      - key: ABEBOOKS_USERNAME
+        sync: false
+      - key: ABEBOOKS_API_KEY
+        sync: false
       - key: GOOGLE_SERVICE_ACCOUNT_JSON
         sync: false
       - key: GOOGLE_CALENDAR_ID

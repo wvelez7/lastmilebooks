@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { expenseDates } from "./selling";
+import type { ExpenseInput } from "./selling";
 
 // Profit dashboard (/#/profit). The server stores what Amazon and eBay say
 // each sale brought in and what they charged for it; the page adds the costs
@@ -143,6 +145,7 @@ export function summarizeProfit(
   from: string,
   to: string,
   platform: ProfitPlatform | "all" = "all",
+  skuCosts: Record<string, number> = {}, // what each SKU really cost; others use the average
 ): ProfitSummary {
   const spanDays = (new Date(`${to}T12:00:00`).getTime() - new Date(`${from}T12:00:00`).getTime()) / 86_400_000 + 1;
   const bucketSize: ProfitSummary["bucketSize"] = spanDays <= 31 ? "day" : spanDays <= 120 ? "week" : "month";
@@ -172,7 +175,7 @@ export function summarizeProfit(
     t.refunds += r.refunds;
     if (r.kind === "sale") {
       t.units += r.quantity;
-      const cost = settings.bookCost * r.quantity;
+      const cost = (skuCosts[r.sku] ?? settings.bookCost) * r.quantity;
       t.bookCost += cost;
       profit -= cost;
       if (r.feesEstimated) feesEstimated++;
@@ -258,6 +261,80 @@ export function summarizeProfit(
     charges: shownCharges,
     feesEstimated,
   };
+}
+
+// ---- Profit and loss statement ------------------------------------------------------
+
+// Sales on marketplaces that don't report their fees to the app.
+export interface OtherSale {
+  date: string;
+  platform: string;
+  total: number;
+  cost: number; // what the books cost
+}
+
+export interface StatementColumn {
+  label: string;
+  from: string;
+  to: string;
+  sales: number;
+  otherSales: number;
+  refunds: number;
+  bookCost: number;
+  grossProfit: number;
+  fees: number;
+  postage: number;
+  supplies: number;
+  otherCharges: number;
+  expenses: Record<string, number>; // by category
+  expensesTotal: number;
+  net: number;
+}
+
+export type StatementPeriod = "month" | "quarter" | "year";
+
+export function statementPeriods(year: number, period: StatementPeriod): { label: string; from: string; to: string }[] {
+  const months = period === "month" ? 1 : period === "quarter" ? 3 : 12;
+  return Array.from({ length: 12 / months }, (_, i) => {
+    const first = i * months + 1;
+    const last = first + months - 1;
+    const label = period === "month" ? MONTHS[i] : period === "quarter" ? `Q${i + 1}` : String(year);
+    return { label, from: `${year}-${pad(first)}-01`, to: `${year}-${pad(last)}-${pad(new Date(year, last, 0).getDate())}` };
+  });
+}
+
+export function profitStatement(
+  data: {
+    rows: ProfitRow[];
+    charges: AccountCharge[];
+    settings: ProfitSettings;
+    suppliesPerOrder: number;
+    skuCosts: Record<string, number>;
+    expenses: ExpenseInput[];
+    otherSales: OtherSale[];
+  },
+  year: number,
+  period: StatementPeriod,
+): StatementColumn[] {
+  return statementPeriods(year, period).map(({ label, from, to }) => {
+    const t = summarizeProfit(data.rows, data.charges, data.settings, data.suppliesPerOrder, from, to, "all", data.skuCosts).total;
+    const others = data.otherSales.filter((o) => localDay(o.date) >= from && localDay(o.date) <= to);
+    const otherSales = others.reduce((n, o) => n + o.total, 0);
+    const bookCost = t.bookCost + others.reduce((n, o) => n + o.cost, 0);
+    const expenses: Record<string, number> = {};
+    for (const e of data.expenses) {
+      const amount = e.amount * expenseDates(e, from, to).length;
+      if (amount) expenses[e.category] = roundCents((expenses[e.category] ?? 0) + amount);
+    }
+    const expensesTotal = Object.values(expenses).reduce((n, v) => n + v, 0);
+    const grossProfit = t.sales + otherSales - t.refunds - bookCost;
+    return {
+      label, from, to, sales: t.sales, otherSales: roundCents(otherSales), refunds: t.refunds, bookCost: roundCents(bookCost),
+      grossProfit: roundCents(grossProfit), fees: t.fees, postage: t.postage, supplies: t.supplies, otherCharges: t.otherCharges,
+      expenses, expensesTotal: roundCents(expensesTotal),
+      net: roundCents(grossProfit - t.fees - t.postage - t.supplies - t.otherCharges - expensesTotal),
+    };
+  });
 }
 
 // ---- Listed inventory: what it's worth if it all sells at its price -------

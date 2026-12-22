@@ -42,6 +42,7 @@ interface ProfitData {
   suppliesPerOrder: number | null;
   rows: ProfitRow[];
   charges: AccountCharge[];
+  skuCosts: Record<string, number>;
   listed?: ListedInventory; // missing until the server is updated
   scan: ListedFeeRates;
 }
@@ -458,7 +459,7 @@ export default function Profit() {
   const summary = useMemo(() => {
     if (!data) return null;
     const supplies = data.settings.suppliesPerOrder ?? data.suppliesPerOrder ?? 0;
-    return summarizeProfit(data.rows, data.charges, data.settings, supplies, range.from, range.to, platform);
+    return summarizeProfit(data.rows, data.charges, data.settings, supplies, range.from, range.to, platform, data.skuCosts);
   }, [data, range.from, range.to, platform]);
   const listedSummary = useMemo(() => {
     if (!data?.listed) return null;

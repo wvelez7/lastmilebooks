@@ -4,6 +4,8 @@ import { inventoryStore } from "./store";
 import * as whatnot from "./whatnot";
 import * as ebay from "./ebay";
 import * as amazon from "./amazon";
+import * as abebooks from "./abebooks";
+import { fulfilFromFbaIfWanted } from "./orders";
 import { useSuppliesForOrder } from "./supplies";
 import { sendTeamAlert } from "../email";
 
@@ -17,18 +19,22 @@ import { sendTeamAlert } from "../email";
 const OVERLAP_MS = 10 * 60 * 1000; // re-read the last 10 min of orders each poll
 const PENDING_KEY = "pending_push"; // item ids whose push failed, retried each poll
 
-const PLATFORM_NAMES: Record<Platform, string> = { whatnot: "Whatnot", ebay: "eBay", amazon: "Amazon" };
+const PLATFORM_NAMES: Record<Platform, string> = { whatnot: "Whatnot", ebay: "eBay", amazon: "Amazon", abebooks: "AbeBooks" };
 
 function connected(platform: Platform): boolean {
   if (platform === "whatnot") return whatnot.whatnotConfigured();
   if (platform === "ebay") return ebay.ebayConnected();
+  if (platform === "abebooks") return abebooks.abebooksConfigured();
   return amazon.amazonListingConfigured();
 }
 
 function listingId(item: InventoryItem, platform: Platform): string | null {
   if (platform === "whatnot") return item.whatnotVariantId;
   if (platform === "ebay") return item.ebayItemId;
-  return item.amazonSku;
+  if (platform === "abebooks") return item.abebooksSku;
+  // Amazon counts FBA stock itself. Sending a quantity would turn the offer
+  // into one you ship.
+  return item.fba ? null : item.amazonSku;
 }
 
 async function setPlatformQuantity(platform: Platform, id: string, quantity: number): Promise<string> {
@@ -36,6 +42,7 @@ async function setPlatformQuantity(platform: Platform, id: string, quantity: num
     await whatnot.setVariantQuantity(id, quantity);
     return "updated";
   }
+  if (platform === "abebooks") return abebooks.setQuantity(id, quantity);
   if (platform === "amazon") {
     await amazon.setOfferQuantity(id, quantity);
     return "updated";
@@ -68,7 +75,7 @@ export async function pushQuantity(item: InventoryItem, skip?: Platform): Promis
       inventoryStore.log(
         "info",
         result === "ended"
-          ? `Ended eBay listing ${id} (sold out)`
+          ? `Ended ${PLATFORM_NAMES[platform]} listing ${id} (sold out)`
           : `Set ${platform} quantity to ${item.quantity}`,
         item.sku,
       );
@@ -103,6 +110,7 @@ interface Sale {
   title: string;
   sku?: string | null;
   listingId?: string | null;
+  shippedByAmazon?: boolean; // an FBA sale uses none of our supplies
 }
 
 // An eBay or Amazon sale can't reach a Whatnot listing that has no variant, so
@@ -128,16 +136,20 @@ export async function recordSale(sale: Sale): Promise<void> {
   if (!inventoryStore.claimSale(sale.saleKey)) return; // already handled
 
   // Before the lookup below: books that aren't cross-listed still ship.
-  await useSuppliesForOrder(sale.saleKey.slice(0, sale.saleKey.lastIndexOf(":"))).catch((e) =>
-    inventoryStore.log("error", `Could not update supplies: ${(e as Error).message}`),
-  );
+  if (!sale.shippedByAmazon) {
+    await useSuppliesForOrder(sale.saleKey.slice(0, sale.saleKey.lastIndexOf(":"))).catch((e) =>
+      inventoryStore.log("error", `Could not update supplies: ${(e as Error).message}`),
+    );
+  }
 
   const byListing = (id: string) =>
     sale.platform === "whatnot"
       ? inventoryStore.getByWhatnotVariant(id)
       : sale.platform === "ebay"
         ? inventoryStore.getByEbayItem(id)
-        : inventoryStore.getByAmazonSku(id);
+        : sale.platform === "abebooks"
+          ? inventoryStore.getByAbebooksSku(id)
+          : inventoryStore.getByAmazonSku(id);
   const item =
     (sale.listingId && byListing(sale.listingId)) ||
     (sale.sku ? inventoryStore.getBySku(sale.sku.trim()) : undefined);
@@ -215,6 +227,7 @@ async function pollEbay(): Promise<void> {
         listingId: line.legacyItemId,
       });
     }
+    await fulfilFromFbaIfWanted(order);
   }
   inventoryStore.setState("ebay_orders_since", started.toISOString());
 }
@@ -272,12 +285,57 @@ async function pollAmazon(): Promise<void> {
       }
       inventoryStore.claimSale(orderKey);
     }
+    if (amazon.amazonListingConfigured() && inventoryStore.hasCrosslistedFba()) await pollFbaSales(since, firstCheck);
   } catch (e) {
     inventoryStore.setState("amazon_last_error", (e as Error).message);
     throw e;
   }
   inventoryStore.setState("amazon_last_error", "");
   inventoryStore.setState("amazon_orders_since", started.toISOString());
+}
+
+// FBA copies that are also for sale elsewhere come down there when Amazon sells one.
+async function pollFbaSales(since: Date, firstCheck: Date): Promise<void> {
+  for (const order of await amazon.listFbaSalesSince(new Date(since.getTime() - OVERLAP_MS))) {
+    const orderKey = `amazon:order:${order.AmazonOrderId}`;
+    if (new Date(order.PurchaseDate) < firstCheck || inventoryStore.hasSale(orderKey)) continue;
+    for (const line of await amazon.listOrderItems(order.AmazonOrderId)) {
+      await recordSale({
+        platform: "amazon",
+        saleKey: `amazon:${order.AmazonOrderId}:${line.OrderItemId}`,
+        quantity: line.QuantityOrdered,
+        title: line.Title ?? "(untitled)",
+        sku: line.SellerSKU,
+        listingId: line.SellerSKU,
+        shippedByAmazon: true,
+      });
+    }
+    inventoryStore.claimSale(orderKey);
+  }
+}
+
+// ---- AbeBooks ----------------------------------------------------------------
+
+const ABEBOOKS_POLL_MS = 5 * 60 * 1000;
+let lastAbebooksCheck = 0;
+
+async function pollAbebooks(): Promise<void> {
+  if (Date.now() - lastAbebooksCheck < ABEBOOKS_POLL_MS) return;
+  lastAbebooksCheck = Date.now();
+  // AbeBooks only sends orders still waiting on you; each is counted once.
+  for (const order of await abebooks.listNewOrders()) {
+    for (const line of order.items) {
+      if (/cancel|expired|reject/i.test(line.status)) continue;
+      await recordSale({
+        platform: "abebooks",
+        saleKey: `abebooks:${order.id}:${line.id}`,
+        quantity: 1,
+        title: line.title,
+        sku: line.sku,
+        listingId: line.sku,
+      });
+    }
+  }
 }
 
 // First poll starts from "now" so old orders are never replayed.
@@ -311,6 +369,11 @@ export async function runSyncOnce(): Promise<void> {
         inventoryStore.log("error", `Amazon order check failed: ${(e as Error).message}`),
       );
     }
+    if (abebooks.abebooksConfigured()) {
+      await pollAbebooks().catch((e) =>
+        inventoryStore.log("error", `AbeBooks order check failed: ${(e as Error).message}`),
+      );
+    }
     for (const id of Array.from(pending())) {
       const item = inventoryStore.getById(id);
       if (item) await pushQuantity(item);
@@ -327,7 +390,7 @@ export async function runSyncOnce(): Promise<void> {
 
 export function startInventorySync(): void {
   const seconds = Number(process.env.INVENTORY_POLL_SECONDS) || 60;
-  if (!whatnot.whatnotConfigured() && !ebay.ebayAppConfigured() && !amazon.amazonConfigured()) {
+  if (!whatnot.whatnotConfigured() && !ebay.ebayAppConfigured() && !amazon.amazonConfigured() && !abebooks.abebooksConfigured()) {
     console.log("[inventory] No marketplace credentials set; sync is off.");
     return;
   }

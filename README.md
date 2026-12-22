@@ -108,6 +108,18 @@ Phone page at `/#/scan` (enter `ADMIN_KEY`; it's remembered on the device). Scan
 - A scan matches the listing's ISBN (either length) or its Custom label. Books you don't have listed show the cheapest fixed-price US listings from other sellers instead.
 - Profit = book price + shipping charged − eBay fees − postage and supplies − cost of the book. eBay's fee is charged on the total including shipping and the buyer's sales tax. Set the rates and your costs on the **Costs** tab; the calculation is in `shared/profit.ts`. Calculated-shipping listings assume the buyer's shipping equals your postage. Promoted Listings fees aren't included.
 
+## Selling tools
+
+- **Team** (`/#/settings`): the owner signs in with `ADMIN_KEY`; add team members there with an email, a password and what each may do. The server checks every request (`server/inventory/team.ts`); an address missing from its list is for the owner only.
+- **Scanner batches** (`/#/scan`): list on Amazon (shipped by you or FBA), eBay and AbeBooks. Books can carry a buy cost, supplier, purchase date, photos, and prices from your pricing rule.
+- **Scout** (`/#/scout`): look a book up against your buying rules and keep a buy list that turns into a batch.
+- **Orders** (`/#/orders`): orders from every marketplace. Buyers' names and addresses are never stored.
+- **FBA** (`/#/fba`): plan, pack, pick warehouses and carriers, then print labels. Nothing is charged until you confirm the shown total. Needs the **Amazon Fulfillment** role: add it to your Amazon app, authorize again, and replace `AMAZON_REFRESH_TOKEN`.
+- **Costs and P&L** (`/#/money`): expenses, book costs, suppliers, the statement, and FBA refunds Amazon may owe you.
+- **Repricer templates** (`/#/repricer`): rules by channel, condition, SKU and age, with a profit floor. Your overall min and max still apply.
+- **Read-only API**: `GET /api/v1/batches` and `/api/v1/batches/:id` with `Authorization: Bearer <key>`; make keys in Settings.
+- AbeBooks needs `ABEBOOKS_USERNAME` and `ABEBOOKS_API_KEY`. Only the US marketplaces are supported.
+
 ## ShopGoodwill finder
 
 Admin page at `/#/goodwill`. It ranks ShopGoodwill book listings by estimated resale profit. Nothing here bids or buys.

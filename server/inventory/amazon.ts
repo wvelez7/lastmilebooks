@@ -8,8 +8,9 @@
 // authorize for your own account), optional AMAZON_MARKETPLACE_ID (default US).
 import type { AmazonBook, AmazonOffer, AmazonPrice } from "@shared/listing";
 
-const TOKEN_URL = "https://api.amazon.com/auth/o2/token";
-export const API_HOST = "https://sellingpartnerapi-na.amazon.com";
+// The hosts can be pointed at a stand-in for testing.
+const TOKEN_URL = process.env.AMAZON_TOKEN_URL || "https://api.amazon.com/auth/o2/token";
+export const API_HOST = process.env.AMAZON_API_HOST || "https://sellingpartnerapi-na.amazon.com";
 const US_MARKETPLACE = "ATVPDKIKX0DER";
 
 // Paid for and not cancelled; "Pending" can still be cancelled, so it waits.
@@ -58,11 +59,26 @@ export interface AmazonOrder {
   PurchaseDate: string;
   OrderStatus: string;
   FulfillmentChannel?: string; // "MFN" = you ship it, "AFN" = FBA
+  SalesChannel?: string; // "Amazon.com", or "Non-Amazon US" for your other stores
+  OrderTotal?: { Amount?: string };
 }
 
 // Updated since `since`, so an order that was Pending when placed is still
 // seen once it's paid. getOrders allows about one call a minute.
 export async function listShippableOrdersSince(since: Date): Promise<AmazonOrder[]> {
+  const orders = await listOrders({ LastUpdatedAfter: since.toISOString(), FulfillmentChannels: "MFN", OrderStatuses: SHIPPABLE_STATUSES.join(",") });
+  // Filtered again in case the marketplace ignores a filter.
+  return orders.filter((o) => o.FulfillmentChannel !== "AFN" && SHIPPABLE_STATUSES.includes(o.OrderStatus));
+}
+
+// FBA sales on Amazon itself. Orders Amazon ships for your other stores come
+// back too, marked "Non-Amazon", and were already counted where they sold.
+export async function listFbaSalesSince(since: Date): Promise<AmazonOrder[]> {
+  const orders = await listOrders({ LastUpdatedAfter: since.toISOString(), FulfillmentChannels: "AFN", OrderStatuses: SHIPPABLE_STATUSES.join(",") });
+  return orders.filter((o) => o.FulfillmentChannel === "AFN" && !/^non-amazon/i.test(o.SalesChannel ?? ""));
+}
+
+export async function listOrders(filters: Record<string, string>): Promise<AmazonOrder[]> {
   const out: AmazonOrder[] = [];
   const marketplace = process.env.AMAZON_MARKETPLACE_ID || US_MARKETPLACE;
   let nextToken: string | undefined;
@@ -70,9 +86,7 @@ export async function listShippableOrdersSince(since: Date): Promise<AmazonOrder
     const qs = new URLSearchParams({ MarketplaceIds: marketplace });
     if (nextToken) qs.set("NextToken", nextToken);
     else {
-      qs.set("LastUpdatedAfter", since.toISOString());
-      qs.set("FulfillmentChannels", "MFN");
-      qs.set("OrderStatuses", SHIPPABLE_STATUSES.join(","));
+      for (const [k, v] of Object.entries(filters)) qs.set(k, v);
       qs.set("MaxResultsPerPage", "100");
     }
     const res = await fetch(`${API_HOST}/orders/v0/orders?${qs}`, {
@@ -85,8 +99,7 @@ export async function listShippableOrdersSince(since: Date): Promise<AmazonOrder
     out.push(...(page.payload?.Orders ?? []));
     nextToken = page.payload?.NextToken;
   } while (nextToken);
-  // Filtered again in case the marketplace ignores a filter.
-  return out.filter((o) => o.FulfillmentChannel !== "AFN" && SHIPPABLE_STATUSES.includes(o.OrderStatus));
+  return out;
 }
 
 // --- Book lookup for the barcode scanner ---
@@ -99,7 +112,7 @@ export function marketplaceId(): string {
   return process.env.AMAZON_MARKETPLACE_ID || US_MARKETPLACE;
 }
 
-async function spRequest<T>(method: string, path: string, what: string, body?: unknown): Promise<T> {
+export async function spRequest<T>(method: string, path: string, what: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API_HOST}${path}`, {
     method,
     headers: {
@@ -109,11 +122,14 @@ async function spRequest<T>(method: string, path: string, what: string, body?: u
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.status === 403) {
-    throw new Error(`Amazon ${what} not allowed: add the Product Listing and Pricing roles to your app, then authorize it again`);
+    const roles = /^\/(fba|inbound)\//.test(path) ? "Amazon Fulfillment role" : "Product Listing and Pricing roles";
+    throw new Error(`Amazon ${what} not allowed: add the ${roles} to your app, then authorize it again`);
   }
   if (res.status === 429) throw new Error(`Amazon ${what} is busy. Try again in a few seconds.`);
   if (!res.ok) throw new Error(`Amazon ${what} failed: ${res.status} ${(await res.text()).slice(0, 300)}`);
-  return (await res.json()) as T;
+  // Confirmations can come back with nothing in them.
+  const text = await res.text();
+  return (text ? JSON.parse(text) : {}) as T;
 }
 
 function spGet<T>(path: string, what: string): Promise<T> {
@@ -333,6 +349,7 @@ export interface NewOffer {
   note: string;
   price: number;
   quantity: number;
+  fba?: boolean; // Amazon stores and ships it
 }
 
 // An offer on the book's existing Amazon page, shipped by you with your
@@ -346,8 +363,16 @@ export async function createOffer(offer: NewOffer): Promise<void> {
     purchasable_offer: [
       { currency: "USD", marketplace_id, our_price: [{ schedule: [{ value_with_tax: offer.price }] }] },
     ],
-    fulfillment_availability: [{ fulfillment_channel_code: "DEFAULT", quantity: offer.quantity }],
+    // Amazon counts FBA copies itself, so those have no quantity.
+    fulfillment_availability: offer.fba
+      ? [{ fulfillment_channel_code: "AMAZON_NA" }]
+      : [{ fulfillment_channel_code: "DEFAULT", quantity: offer.quantity }],
   };
+  if (offer.fba) {
+    // FBA needs the battery and dangerous-goods questions answered; books are neither.
+    attributes.batteries_required = [{ value: false, marketplace_id }];
+    attributes.supplier_declared_dg_hz_regulation = [{ value: "not_applicable", marketplace_id }];
+  }
   if (offer.note) {
     attributes.condition_note = [{ value: offer.note, language_tag: "en_US", marketplace_id }];
   }
@@ -358,6 +383,28 @@ export async function createOffer(offer: NewOffer): Promise<void> {
   });
   const error = submissionError("didn't accept the listing", result);
   if (error) throw error;
+}
+
+// Amazon's own estimate of the FBA fee for one copy (not its referral or
+// closing fees, which come from your settings). null when it can't say.
+export async function fbaFeeEstimate(asin: string, price: number): Promise<number | null> {
+  try {
+    const page = await spRequest<{
+      payload?: { FeesEstimateResult?: { FeesEstimate?: { FeeDetailList?: { FeeType: string; FinalFee?: { Amount?: number } }[] } } };
+    }>("POST", `/products/fees/v0/items/${encodeURIComponent(asin)}/feesEstimate`, "fee estimate", {
+      FeesEstimateRequest: {
+        MarketplaceId: marketplaceId(),
+        IsAmazonFulfilled: true,
+        Identifier: asin,
+        PriceToEstimateFees: { ListingPrice: { CurrencyCode: "USD", Amount: price } },
+      },
+    });
+    const fees = page.payload?.FeesEstimateResult?.FeesEstimate?.FeeDetailList ?? [];
+    const fba = fees.filter((f) => /^FBA/i.test(f.FeeType));
+    return fba.length ? Math.round(fba.reduce((n, f) => n + (f.FinalFee?.Amount ?? 0), 0) * 100) / 100 : null;
+  } catch {
+    return null;
+  }
 }
 
 // At 0 the offer stays on Amazon but can't be bought.

@@ -1,7 +1,8 @@
 import express from "express";
-import type { Express, NextFunction, Request, Response } from "express";
+import type { Express, Response } from "express";
 import crypto from "node:crypto";
 import { upsertInventoryItemSchema, upsertSupplySchema } from "@shared/schema";
+import { repricerTemplateSchema } from "@shared/selling";
 import { scanSettingsSchema, toIsbn13 } from "@shared/profit";
 import { repricerSettingsSchema } from "@shared/repricer";
 import { goodwillInputSchema, goodwillSettingsSchema } from "@shared/goodwill";
@@ -36,18 +37,11 @@ import { profitSettingsSchema } from "@shared/profitReport";
 import * as listings from "./listings";
 import { parseActiveListingsReport, ReportError } from "./ebayReport";
 import * as dashboard from "./dashboard";
+import { abebooksConfigured } from "./abebooks";
+import { getPrefs, skuCostMap } from "./selling";
+import { registerSellingRoutes } from "./sellingRoutes";
+import { requireAdmin } from "./team";
 import { handleWhatnotOrder, importListings, pushQuantity, runSyncOnce } from "./sync";
-
-function requireAdmin(req: Request, res: Response, next: NextFunction) {
-  const expected = process.env.ADMIN_KEY;
-  const provided = req.header("x-admin-key") || "";
-  const ok =
-    Boolean(expected) &&
-    provided.length === expected!.length &&
-    crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected!));
-  if (!ok) return res.status(401).json({ error: "unauthorized" });
-  next();
-}
 
 // Must exactly match the endpoint URL entered in the eBay developer portal.
 const EBAY_DELETION_ENDPOINT =
@@ -57,6 +51,8 @@ const EBAY_DELETION_ENDPOINT =
 const ebayStates = new Map<string, number>();
 
 export function registerInventoryRoutes(app: Express) {
+  registerSellingRoutes(app);
+
   app.get("/api/inventory", requireAdmin, (_req, res) => {
     res.json({
       status: {
@@ -218,7 +214,7 @@ export function registerInventoryRoutes(app: Express) {
       amazon: amazonBook,
       amazonError,
       amazonAvailable: amazon.amazonConfigured() && isbn13 !== null,
-      canList: { amazon: amazon.amazonListingConfigured(), ebay: ebay.ebayListingConfigured() },
+      canList: { amazon: amazon.amazonListingConfigured(), ebay: ebay.ebayListingConfigured(), abebooks: abebooksConfigured() },
       // A scanned SKU label, when checking a book before shipping it.
       skuCheck: isbn13 ? null : batches.checkSku(code),
     });
@@ -234,7 +230,8 @@ export function registerInventoryRoutes(app: Express) {
     res.json({
       batches: batches.listBatches(),
       settings: batches.getListingSettings(),
-      canList: { amazon: amazon.amazonListingConfigured(), ebay: ebay.ebayListingConfigured() },
+      requireBuyCost: getPrefs().requireBuyCost,
+      canList: { amazon: amazon.amazonListingConfigured(), ebay: ebay.ebayListingConfigured(), abebooks: abebooksConfigured() },
     });
   });
 
@@ -287,7 +284,8 @@ export function registerInventoryRoutes(app: Express) {
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
     const { code, ...info } = parsed.data;
     try {
-      res.json(batches.addItem(Number(req.params.id), code, info, listings.getScanSettings()));
+      const item = batches.addItem(Number(req.params.id), code, info, listings.getScanSettings(), { listedBy: req.actor!.name });
+      res.json(item);
     } catch (e) {
       sendBatchError(res, e);
     }
@@ -442,6 +440,7 @@ export function registerInventoryRoutes(app: Express) {
       charges: profit.storedCharges(),
       listed: profit.listedInventory(),
       scan: listings.getScanSettings(),
+      skuCosts: skuCostMap(),
     });
   });
 
@@ -584,9 +583,20 @@ export function registerInventoryRoutes(app: Express) {
       settings: repricer.getSettings(),
       job: repricer.repricerJob(),
       listingsAt: repricer.listingsRefreshedAt(),
-      listings: repricer.listListings(),
+      listings: repricer.listListings(true),
       changes: repricer.listChanges(),
+      templates: repricer.listTemplates(),
+      templateReport: repricer.templateReport(),
     });
+  });
+
+  app.put("/api/repricer/templates", requireAdmin, (req, res) => {
+    const parsed = z.array(repricerTemplateSchema).max(50).safeParse(req.body?.templates);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
+    const names = parsed.data.map((t) => t.name);
+    if (new Set(names).size < names.length) return res.status(400).json({ error: "Give each template its own name" });
+    if (parsed.data.some((t) => t.startHour >= t.endHour)) return res.status(400).json({ error: "The start hour must be before the end hour" });
+    res.json({ templates: repricer.saveTemplates(parsed.data) });
   });
 
   app.put("/api/repricer/settings", requireAdmin, (req, res) => {

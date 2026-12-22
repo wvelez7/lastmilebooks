@@ -17,6 +17,8 @@ import { startEbayRepricer } from "./inventory/ebayRepricer";
 import { startGoodwill } from "./inventory/goodwill";
 import { startProfitAutoRefresh } from "./inventory/profit";
 import { recoverInterruptedBatches } from "./inventory/batches";
+import { recoverInterruptedShipments } from "./inventory/fba";
+import { startOrdersAutoSync } from "./inventory/orders";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -131,6 +133,8 @@ export async function registerRoutes(
   startGoodwill();
   startProfitAutoRefresh();
   recoverInterruptedBatches();
+  recoverInterruptedShipments();
+  startOrdersAutoSync();
 
   return httpServer;
 }

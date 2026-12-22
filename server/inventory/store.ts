@@ -37,6 +37,20 @@ export const inventoryStore = {
     return db.select().from(inventoryItems).where(eq(inventoryItems.amazonSku, sku)).get();
   },
 
+  getByAbebooksSku(sku: string): InventoryItem | undefined {
+    return db.select().from(inventoryItems).where(eq(inventoryItems.abebooksSku, sku)).get();
+  },
+
+  // FBA stock that's also for sale somewhere else, so its Amazon sales matter here.
+  hasCrosslistedFba(): boolean {
+    return db
+      .select()
+      .from(inventoryItems)
+      .where(eq(inventoryItems.fba, true))
+      .all()
+      .some((i) => i.ebayItemId || i.whatnotVariantId || i.abebooksSku);
+  },
+
   hasAmazonListings(): boolean {
     return Boolean(db.select({ id: inventoryItems.id }).from(inventoryItems).where(isNotNull(inventoryItems.amazonSku)).get());
   },
@@ -57,6 +71,8 @@ export const inventoryStore = {
     if (item.whatnotVariantId !== undefined) patch.whatnotVariantId = item.whatnotVariantId;
     if (item.ebayItemId !== undefined) patch.ebayItemId = item.ebayItemId;
     if (item.amazonSku !== undefined) patch.amazonSku = item.amazonSku;
+    if (item.abebooksSku !== undefined) patch.abebooksSku = item.abebooksSku;
+    if (item.fba !== undefined) patch.fba = item.fba;
     return db
       .update(inventoryItems)
       .set(patch)

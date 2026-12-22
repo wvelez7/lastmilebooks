@@ -294,6 +294,7 @@ export default function Inventory() {
                   <th className="py-2 pr-3 font-medium">Title</th>
                   <th className="py-2 pr-3 font-medium">Qty</th>
                   <th className="py-2 pr-3 font-medium">eBay</th>
+                  <th className="py-2 pr-3 font-medium">Also on</th>
                   <th className="py-2" />
                 </tr>
               </thead>
@@ -320,6 +321,11 @@ export default function Inventory() {
                       ) : (
                         "—"
                       )}
+                    </td>
+                    <td className="py-2 pr-3">
+                      {[item.amazonSku && "Amazon", item.abebooksSku && "AbeBooks", item.whatnotVariantId && "Whatnot"]
+                        .filter(Boolean)
+                        .join(", ") || "—"}
                     </td>
                     <td className="py-2 text-right whitespace-nowrap">
                       <Button
@@ -350,7 +356,7 @@ export default function Inventory() {
                 ))}
                 {items.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-muted-foreground">
+                    <td colSpan={6} className="py-6 text-center text-muted-foreground">
                       No books yet. Connect the marketplaces, then Import &amp; match by SKU.
                     </td>
                   </tr>

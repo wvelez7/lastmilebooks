@@ -29,10 +29,14 @@ export function saveAdminKey(key: string): void {
   } catch {}
 }
 
+// Fired when the server turns the key down, so the sign-in form comes back.
+export const KEY_FORGOTTEN = "lmb-admin-key-forgotten";
+
 export function forgetAdminKey(): void {
   try {
     localStorage.removeItem(KEY_STORAGE);
     localStorage.removeItem(OLD_SCAN_KEY);
     sessionStorage.removeItem(KEY_STORAGE);
   } catch {}
+  window.dispatchEvent(new Event(KEY_FORGOTTEN));
 }
