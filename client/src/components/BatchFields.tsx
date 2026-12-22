@@ -90,6 +90,11 @@ export function ItemPhotos({ item, disabled }: { item: BatchItem; disabled: bool
           </div>
         ))}
       </div>
+      {!disabled && photos.length === 0 && (
+        <p className="text-xs text-muted-foreground">
+          {item.amazon ? "Without your own photo, eBay gets Amazon's photo of this book." : "Not on Amazon, so eBay's stock photo is used unless you add your own."}
+        </p>
+      )}
       {!disabled && photos.length < 12 && (
         <label className="inline-block cursor-pointer text-muted-foreground underline">
           {busy ? "Uploading…" : "Add your own photos for eBay"}

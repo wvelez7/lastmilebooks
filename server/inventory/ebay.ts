@@ -360,7 +360,8 @@ export interface NewListing {
   note: string;
   price: number;
   quantity: number;
-  photos?: string[]; // your own, as data URLs; the stock photo is used without them
+  photos?: string[]; // your own, as data URLs
+  amazonPhoto?: string | null; // used when you have none; eBay's stock photo is the last resort
 }
 
 // Puts one photo on eBay's servers and returns its address.
@@ -390,11 +391,21 @@ async function uploadPhoto(dataUrl: string): Promise<string> {
 }
 
 // Fixed-price, good 'til cancelled. eBay's catalog fills in the book's details
-// and stock photo from the ISBN.
-export async function createListing(listing: NewListing): Promise<{ itemId: string; shippingPolicy: string }> {
+// from the ISBN.
+export async function createListing(listing: NewListing): Promise<{ itemId: string; shippingPolicy: string; photoFrom: "you" | "Amazon" | "eBay" }> {
   const policies = await defaultPolicies();
   const photos: string[] = [];
   for (const p of listing.photos ?? []) photos.push(await uploadPhoto(p));
+  let photoFrom: "you" | "Amazon" | "eBay" = photos.length ? "you" : "eBay";
+  if (!photos.length && listing.amazonPhoto) {
+    try {
+      photos.push(await uploadPhoto(listing.amazonPhoto));
+      photoFrom = "Amazon";
+    } catch (e) {
+      // A photo problem shouldn't stop the book from being listed.
+      inventoryStore.log("warn", `Used eBay's stock photo: ${(e as Error).message}`, listing.sku);
+    }
+  }
   const pictures = photos.length
     ? `<PictureDetails>${photos.map((u) => `<PictureURL>${escapeXml(u)}</PictureURL>`).join("")}</PictureDetails>`
     : "";
@@ -428,7 +439,7 @@ export async function createListing(listing: NewListing): Promise<{ itemId: stri
   );
   const itemId = tag(xml, "ItemID");
   if (!itemId) throw new Error("eBay listed the book but didn't return its item number");
-  return { itemId, shippingPolicy: policies.SHIPPING.name };
+  return { itemId, shippingPolicy: policies.SHIPPING.name, photoFrom };
 }
 
 // ---- What others charge (Browse API) ---------------------------------------
