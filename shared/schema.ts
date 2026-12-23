@@ -347,6 +347,8 @@ export const repricerListings = sqliteTable("repricer_listings", {
   active: integer("active", { mode: "boolean" }).notNull().default(true),
   fba: integer("fba", { mode: "boolean" }).notNull().default(false),
   templateName: text("template_name"), // the repricer template that priced it last
+  imageUrl: text("image_url"), // Amazon's cover photo
+  imageCheckedAt: text("image_checked_at"),
 });
 
 export type RepricerListingRow = typeof repricerListings.$inferSelect;

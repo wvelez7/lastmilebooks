@@ -354,6 +354,8 @@ addColumn("batch_items", "abebooks_price", "REAL");
 addColumn("batch_items", "abebooks_result", "TEXT");
 addColumn("repricer_listings", "amazon_min", "REAL");
 addColumn("repricer_listings", "amazon_max", "REAL");
+addColumn("repricer_listings", "image_url", "TEXT");
+addColumn("repricer_listings", "image_checked_at", "TEXT");
 
 export const db = drizzle(sqlite);
 export { sqlite };

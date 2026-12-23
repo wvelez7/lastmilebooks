@@ -10,7 +10,7 @@
 // Runs on its own every few hours while switched on (startRepricer).
 // Templates (shared/selling.ts) can aim some listings elsewhere, FBA ones
 // included. Without any, everything works as above.
-import { asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { repricerChanges, repricerListings } from "@shared/schema";
 import type { RepricerListingRow } from "@shared/schema";
 import {
@@ -349,6 +349,46 @@ function saveListings(found: ReturnType<typeof parseListingsReport>): void {
   });
 }
 
+// Cover photos aren't in Amazon's report, so they're looked up once per book. A
+// book with no photo is tried again after a week.
+const PHOTO_RETRY_MS = 7 * 86_400_000;
+let fillingPhotos = false;
+
+async function fillPhotos(): Promise<void> {
+  if (fillingPhotos) return;
+  fillingPhotos = true;
+  try {
+    const cutoff = new Date(Date.now() - PHOTO_RETRY_MS).toISOString();
+    const rows = db
+      .selectDistinct({ asin: repricerListings.asin })
+      .from(repricerListings)
+      .where(
+        and(
+          eq(repricerListings.active, true),
+          isNull(repricerListings.imageUrl),
+          or(isNull(repricerListings.imageCheckedAt), lt(repricerListings.imageCheckedAt, cutoff)),
+        ),
+      )
+      .all()
+      .filter((r) => /^[A-Z0-9]{10}$/.test(r.asin)); // one bad ID would fail its whole call
+    for (let i = 0; i < rows.length; i += amazon.PHOTOS_PER_CALL) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 1000)); // catalog calls allow 2 a second
+      const asins = rows.slice(i, i + amazon.PHOTOS_PER_CALL).map((r) => r.asin);
+      const photos = await amazon.coverThumbnails(asins);
+      const imageCheckedAt = new Date().toISOString();
+      db.update(repricerListings).set({ imageCheckedAt }).where(inArray(repricerListings.asin, asins)).run();
+      for (const [asin, imageUrl] of Array.from(photos)) {
+        db.update(repricerListings).set({ imageUrl }).where(eq(repricerListings.asin, asin)).run();
+      }
+    }
+  } catch (e) {
+    // The rest are picked up after the next listings refresh.
+    inventoryStore.log("warn", `Couldn't get book photos from Amazon: ${(e as Error).message}`);
+  } finally {
+    fillingPhotos = false;
+  }
+}
+
 const LISTINGS_AT_KEY = "amazon_listings_refreshed_at";
 
 // Refreshes the stored listings without repricing anything; the profit page
@@ -357,6 +397,7 @@ export async function refreshListings(): Promise<number> {
   const found = parseListingsReport(await fetchReportOfType("GET_MERCHANT_LISTINGS_ALL_DATA"), pricesFba());
   if (found.length === 0) throw new Error("Amazon's listings report had no books you ship yourself");
   saveListings(found);
+  void fillPhotos();
   inventoryStore.setState(LISTINGS_AT_KEY, new Date().toISOString());
   return found.length;
 }
@@ -431,6 +472,7 @@ async function run(): Promise<void> {
     const found = parseListingsReport(await fetchReportOfType("GET_MERCHANT_LISTINGS_ALL_DATA"), pricesFba());
     if (found.length === 0) throw new Error("Amazon's listings report had no books you ship yourself");
     saveListings(found);
+    void fillPhotos();
     inventoryStore.setState(LISTINGS_AT_KEY, new Date().toISOString());
 
     // Seller Central's min/max for every book, so no price goes outside them.
@@ -571,6 +613,7 @@ async function refreshListingsIfStale(): Promise<void> {
 
 export function startRepricer(): void {
   if (!amazon.amazonListingConfigured()) return;
+  setTimeout(() => void fillPhotos(), 15_000);
   setTimeout(() => void refreshListingsIfStale(), 60_000);
   setInterval(() => {
     const s = getSettings();
@@ -613,7 +656,7 @@ export function listListings(withFba = false): RepricerListing[] {
     .orderBy(asc(repricerListings.title))
     .all()
     .filter((r) => withFba || !r.fba)
-    .map(({ active: _active, ...r }) => ({
+    .map(({ active: _active, imageCheckedAt: _imageCheckedAt, ...r }) => ({
       ...r,
       minMaxSource: r.minMaxSource as RepricerListing["minMaxSource"],
       ...(totals.get(r.sku) ?? NO_CHANGES),
