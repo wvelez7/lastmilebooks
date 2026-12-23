@@ -1,3 +1,4 @@
+import { looksLikeSameBook, titleSearchWords } from "@shared/bookTitle";
 import { toIsbn13 } from "@shared/profit";
 import { inventoryStore } from "./store";
 import { API_HOST, appToken, tokenRequest } from "./ebayApp";
@@ -144,6 +145,7 @@ export async function listOrdersSince(since: Date): Promise<EbayOrder[]> {
 // ---- Listings (Trading API) -----------------------------------------------
 
 const NO_PHOTO = "21919136"; // "Add at least 1 photo"
+const ALREADY_CLOSED = "1047"; // "The auction has already been closed"
 
 class TradingError extends Error {
   constructor(message: string, public codes: string[]) {
@@ -200,10 +202,16 @@ export async function setListingQuantity(itemId: string, quantity: number): Prom
     return "updated";
   } catch (e) {
     if (quantity !== 0) throw e;
-    await trading(
-      "EndFixedPriceItem",
-      `<ItemID>${itemId}</ItemID><EndingReason>NotAvailable</EndingReason>`,
-    );
+    try {
+      await trading(
+        "EndFixedPriceItem",
+        `<ItemID>${itemId}</ItemID><EndingReason>NotAvailable</EndingReason>`,
+      );
+    } catch (end) {
+      // Already down is what we wanted. Failing here would retry it forever.
+      const closed = end instanceof TradingError && (end.codes.includes(ALREADY_CLOSED) || /already been closed/i.test(end.message));
+      if (!closed) throw end;
+    }
     return "ended";
   }
 }
@@ -494,13 +502,13 @@ interface BrowseItem {
   image?: { imageUrl: string };
 }
 
-// The cheapest fixed-price US listings for a barcode, cheapest (with shipping) first.
-export async function searchMarket(gtin: string, limit = 3): Promise<EbayMarketOffer[]> {
+const BOOKS = "267"; // eBay's Books & Magazines category
+
+async function browse(search: Record<string, string>): Promise<EbayMarketOffer[]> {
   const qs = new URLSearchParams({
-    gtin,
+    ...search,
     filter: "buyingOptions:{FIXED_PRICE},itemLocationCountry:US",
     sort: "price",
-    limit: "20",
   });
   const res = await fetch(`${API_HOST}/buy/browse/v1/item_summary/search?${qs}`, {
     headers: {
@@ -525,7 +533,26 @@ export async function searchMarket(gtin: string, limit = 3): Promise<EbayMarketO
       seller: i.seller?.username ?? null,
     };
   });
-  return offers
-    .sort((a, b) => a.price + (a.shipping ?? 0) - (b.price + (b.shipping ?? 0)))
+  return offers.sort((a, b) => a.price + (a.shipping ?? 0) - (b.price + (b.shipping ?? 0)));
+}
+
+// The cheapest fixed-price US listings for a barcode, cheapest (with shipping) first.
+export async function searchMarket(gtin: string, limit = 3): Promise<EbayMarketOffer[]> {
+  return (await browse({ gtin, limit: "20" })).slice(0, limit);
+}
+
+// For sellers who typed the ISBN somewhere but left eBay's ISBN field empty.
+export async function searchMarketByIsbnText(isbn13: string, isbn10: string | null, limit = 3): Promise<EbayMarketOffer[]> {
+  const q = isbn10 ? `(${isbn13}, ${isbn10})` : isbn13;
+  return (await browse({ q, category_ids: BOOKS, limit: "20" })).slice(0, limit);
+}
+
+// Listings of what looks like the same book, for older ones listed with no ISBN
+// at all. They can be another edition, so they're to look at, never to price from.
+export async function searchSimilar(title: string, author: string | null, limit = 3): Promise<EbayMarketOffer[]> {
+  const words = titleSearchWords(title, author);
+  if (!words) return [];
+  return (await browse({ q: words.join(" "), category_ids: BOOKS, limit: "50" }))
+    .filter((o) => looksLikeSameBook(o.title, words))
     .slice(0, limit);
 }

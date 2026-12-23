@@ -37,6 +37,7 @@ export interface AmazonOffer extends AmazonPrice {
 export interface AmazonBook {
   asin: string;
   title: string;
+  author?: string | null; // not on books saved before this was looked up
   imageUrl: string | null;
   salesRank: number | null; // in Books; lower sells faster
   lowestUsed: AmazonPrice | null; // among sellers who ship it themselves

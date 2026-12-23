@@ -138,7 +138,7 @@ function spGet<T>(path: string, what: string): Promise<T> {
 
 interface CatalogItem {
   asin: string;
-  summaries?: { itemName?: string }[];
+  summaries?: { itemName?: string; contributors?: { role?: { value?: string }; value: string }[] }[];
   images?: { images?: { link: string; height?: number }[] }[];
   salesRanks?: { displayGroupRanks?: { rank: number }[]; classificationRanks?: { rank: number }[] }[];
 }
@@ -278,10 +278,12 @@ export async function lookupBook(isbn13: string): Promise<AmazonBook | null> {
   if (!item) return null;
   const images = item.images?.[0]?.images ?? [];
   const rank = item.salesRanks?.[0];
+  const people = item.summaries?.[0]?.contributors ?? [];
   const [offers, restriction] = await Promise.all([getOffers(item.asin), usedRestriction(item.asin)]);
   return {
     asin: item.asin,
     title: item.summaries?.[0]?.itemName ?? "",
+    author: people.find((p) => p.role?.value?.toLowerCase() === "author")?.value ?? null,
     imageUrl: [...images].sort((a, b) => (a.height ?? 0) - (b.height ?? 0))[0]?.link ?? null,
     salesRank: rank?.displayGroupRanks?.[0]?.rank ?? rank?.classificationRanks?.[0]?.rank ?? null,
     ...summarizeOffers(offers.Summary ?? {}),

@@ -63,6 +63,7 @@ interface LookupResponse {
   code: string;
   listings: EbayListingRow[];
   market: MarketOffer[];
+  similar: MarketOffer[]; // same title, maybe another edition: never priced from
   marketError: string | null;
   marketAvailable: boolean;
   amazon: AmazonBook | null;
@@ -444,8 +445,21 @@ function LookupResult({
               </CardContent>
             </Card>
           ))}
-          {lookup.marketAvailable && lookup.market.length === 0 && !lookup.marketError && (
+          {lookup.marketAvailable && lookup.market.length === 0 && lookup.similar.length === 0 && !lookup.marketError && (
             <p className="text-sm text-muted-foreground">No other fixed-price listings found either.</p>
+          )}
+          {lookup.similar.length > 0 && (
+            <>
+              <p className="text-sm text-muted-foreground">None with this ISBN. Similar titles on eBay (check the edition):</p>
+              <ul className="space-y-1 text-sm">
+                {lookup.similar.map((s, i) => (
+                  <li key={i} className="flex justify-between gap-3">
+                    {s.url ? <a href={s.url} target="_blank" rel="noreferrer" className="underline">{s.title}</a> : s.title}
+                    <span className="tabular-nums">${s.price.toFixed(2)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
           {lookup.marketError && <p className="text-sm text-destructive">Couldn't check eBay prices just now.</p>}
         </>

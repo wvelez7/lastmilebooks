@@ -22,6 +22,8 @@ interface Lookup {
   code: string;
   listings: { title: string; price: number; shipping: number | null; quantity: number }[];
   market: { title: string; price: number; shipping: number | null }[];
+  similar: { title: string; price: number; shipping: number | null; url: string | null }[]; // same title, maybe another edition
+  marketError: string | null;
   amazon: AmazonBook | null;
   amazonError: string | null;
 }
@@ -64,6 +66,9 @@ function Verdict({ lookup, triggers, buyCost, quantity, supplierId, onSaved }: {
   const cheapest = lookup.market[0] ?? lookup.listings[0] ?? null;
   const ebay = cheapest ? { price: cheapest.price, profit: computeProfit(cheapest.price, cheapest.shipping, { ...scan, bookCost: buyCost }).profit } : null;
   const sales = { mf: amazonSale("mf"), fba: amazonSale("fba"), ebay };
+  // Shown as a guide only: it may be another edition, so it can't make a book a buy.
+  const lookalike = cheapest ? null : lookup.similar[0] ?? null;
+  const ebayBlank = lookup.marketError ? "check failed" : "none found";
   const verdict = scoutVerdict(triggers, {
     rank: book?.salesRank ?? null,
     buyCost,
@@ -124,10 +129,28 @@ function Verdict({ lookup, triggers, buyCost, quantity, supplierId, onSaved }: {
             <div key={w} className={`rounded-md border p-2 ${best === w ? "border-green-700" : ""}`}>
               <div className="text-xs text-muted-foreground">{WAYS[w]}</div>
               <div className={`text-lg font-semibold tabular-nums ${(sales[w]?.profit ?? 0) < 0 ? "text-destructive" : ""}`}>{money(sales[w]?.profit)}</div>
-              <div className="text-xs text-muted-foreground">{sales[w] ? `profit at ${money(sales[w]!.price)}` : "no price"}</div>
+              <div className="text-xs text-muted-foreground">{sales[w] ? `profit at ${money(sales[w]!.price)}` : w === "ebay" ? ebayBlank : "no price"}</div>
             </div>
           ))}
         </div>
+        {lookup.marketError && <p className="text-sm text-destructive" data-testid="text-ebay-error">Couldn't check eBay prices just now. Look the book up again.</p>}
+        {lookalike && (
+          <div className="rounded-md border p-3 text-sm" data-testid="text-similar">
+            <div className="font-medium">
+              Similar on eBay from {money(lookalike.price)}
+              {lookalike.shipping === null ? " + shipping" : lookalike.shipping > 0 ? ` + ${money(lookalike.shipping)} shipping` : ", free shipping"}
+            </div>
+            <div className="text-muted-foreground">Matched by title, so check the edition. Not counted in the verdict.</div>
+            <ul className="mt-2 space-y-1">
+              {lookup.similar.map((s, i) => (
+                <li key={i} className="flex justify-between gap-3">
+                  {s.url ? <a href={s.url} target="_blank" rel="noreferrer" className="line-clamp-1 underline">{s.title}</a> : <span className="line-clamp-1">{s.title}</span>}
+                  <span className="tabular-nums">{money(s.price)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <ul className="space-y-1 text-sm">
           {verdict.all.map((r) => (
             <li key={r.trigger.id} className="flex justify-between gap-3">

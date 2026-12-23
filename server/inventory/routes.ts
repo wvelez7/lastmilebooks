@@ -180,7 +180,12 @@ export function registerInventoryRoutes(app: Express) {
     const isbn13 = toIsbn13(code);
     const found = listings.findListings(code);
     let market: ebay.EbayMarketOffer[] = [];
+    let similar: ebay.EbayMarketOffer[] = []; // same title, maybe another edition
     let marketError: string | null = null;
+    const marketFailed = (e: unknown) => {
+      marketError = (e as Error).message;
+      inventoryStore.log("warn", `eBay price search failed: ${marketError}`);
+    };
     let amazonBook: amazon.AmazonBook | null = null;
     let amazonError: string | null = null;
     await Promise.all([
@@ -189,9 +194,9 @@ export function registerInventoryRoutes(app: Express) {
         if (found.length > 0 || !ebay.ebayAppConfigured() || !/^\d{8,14}$/.test(code)) return;
         try {
           market = await ebay.searchMarket(isbn13 ?? code);
+          if (market.length === 0 && isbn13) market = await ebay.searchMarketByIsbnText(isbn13, ebayRepricer.isbn10(isbn13));
         } catch (e) {
-          marketError = (e as Error).message;
-          inventoryStore.log("warn", `eBay price search failed: ${marketError}`);
+          marketFailed(e);
         }
       })(),
       // Checked even when it's on eBay, since it might be worth more on Amazon.
@@ -205,10 +210,20 @@ export function registerInventoryRoutes(app: Express) {
         }
       })(),
     ]);
+    // Many older books are on eBay with no ISBN anywhere. Waits for the title.
+    const book = amazonBook as amazon.AmazonBook | null;
+    if (found.length === 0 && market.length === 0 && !marketError && isbn13 && book?.title && ebay.ebayAppConfigured()) {
+      try {
+        similar = await ebay.searchSimilar(book.title, book.author ?? null);
+      } catch (e) {
+        marketFailed(e);
+      }
+    }
     res.json({
       code,
       listings: found,
       market,
+      similar,
       marketError,
       marketAvailable: ebay.ebayAppConfigured(),
       amazon: amazonBook,
