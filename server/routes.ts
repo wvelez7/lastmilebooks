@@ -89,7 +89,7 @@ export async function registerRoutes(
     try {
       const created = await storage.createQuickRequest(parsed.data);
       const text = [
-        "Someone asked for a free book pickup from the ad page. Call them to book the address and day.",
+        "Someone asked for a free book pickup on the website. Call them to book the address and day.",
         "",
         `Name:   ${created.fullName}`,
         `Phone:  ${created.phone}`,

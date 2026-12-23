@@ -30,6 +30,7 @@ header.site .wrap{display:flex;align-items:center;justify-content:space-between;
 .brand-dot{width:.5rem;height:.5rem;background:#8b5a2b;border-radius:50%}
 .nav{display:flex;gap:1.5rem;align-items:center;font-size:.9rem}
 .nav a{color:#5a5247}
+@media(max-width:640px){.nav a:not(.btn){display:none}}
 .btn{display:inline-block;padding:.7rem 1.4rem;border-radius:8px;font-weight:600;font-size:.95rem;cursor:pointer;border:none;transition:transform .1s}
 .btn-primary{background:#8b5a2b;color:#fff!important}
 .btn-primary:hover{background:#704521;text-decoration:none!important;transform:translateY(-1px)}
@@ -252,6 +253,7 @@ footer.site .row{display:flex;flex-wrap:wrap;gap:2rem;justify-content:space-betw
   ]
 }
 </script>
+<script src="/tracking.js"></script>
 </head>
 <body>
 <header class="site">
@@ -274,6 +276,9 @@ footer.site .row{display:flex;flex-wrap:wrap;gap:2rem;justify-content:space-betw
     <div class="answer-lead">
       <strong>Last Mile Books offers free book donation pickup in Wildomar, California.</strong> We accept hardcovers, paperbacks, textbooks, cookbooks, and children's books — from a single box to entire estate libraries. There is no fee and no minimum beyond one box. Schedule online below.
     </div>
+    <div class="cta-row" id="quick-slot" data-page="Wildomar page" data-city="Wildomar">
+      <a class="btn btn-primary" href="/?scrollTo=schedule">Schedule a free pickup</a>
+    </div>
     <div class="factbox">
       <dl>
         <dt>Service</dt><dd>Free book donation pickup</dd>
@@ -283,9 +288,6 @@ footer.site .row{display:flex;flex-wrap:wrap;gap:2rem;justify-content:space-betw
         <dt>Response</dt><dd>Within 1 business day</dd>
         <dt>Email</dt><dd><a href="mailto:haylee@lastmilebooks.com">haylee@lastmilebooks.com</a></dd>
       </dl>
-    </div>
-    <div class="cta-row">
-      <a class="btn btn-primary" href="/?scrollTo=schedule">Schedule a free pickup</a>
     </div>
     <p class="meta">One-box minimum · Same-week pickups available · No fees, ever</p>
   </div>
@@ -425,5 +427,6 @@ footer.site .row{display:flex;flex-wrap:wrap;gap:2rem;justify-content:space-betw
     </div>
   </div>
 </footer>
+<script src="/quick-form.js"></script>
 </body>
 </html>

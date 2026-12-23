@@ -30,6 +30,7 @@ header.site .wrap{display:flex;align-items:center;justify-content:space-between;
 .brand-dot{width:.5rem;height:.5rem;background:#8b5a2b;border-radius:50%}
 .nav{display:flex;gap:1.5rem;align-items:center;font-size:.9rem}
 .nav a{color:#5a5247}
+@media(max-width:640px){.nav a:not(.btn){display:none}}
 .btn{display:inline-block;padding:.7rem 1.4rem;border-radius:8px;font-weight:600;font-size:.95rem;cursor:pointer;border:none;transition:transform .1s}
 .btn-primary{background:#8b5a2b;color:#fff!important}
 .btn-primary:hover{background:#704521;text-decoration:none!important;transform:translateY(-1px)}
@@ -192,7 +193,7 @@ footer.site .row{display:flex;flex-wrap:wrap;gap:2rem;justify-content:space-betw
     <div class="answer-lead">
       <strong>Last Mile Books provides free estate library cleanout across Temecula, Murrieta, Menifee, Palm Springs, and surrounding Riverside County.</strong> We handle entire book collections — from 20 boxes to a full house — with respect for the family and a written pickup confirmation for your records.
     </div>
-    <div class="cta-row">
+    <div class="cta-row" id="quick-slot" data-page="Estate page">
       <a class="btn btn-primary" href="/?scrollTo=schedule">Schedule an estate pickup</a>
           </div>
     <p class="meta">No upper limit on quantity · Multi-day pickups available · Written confirmation</p>
@@ -305,5 +306,6 @@ footer.site .row{display:flex;flex-wrap:wrap;gap:2rem;justify-content:space-betw
     </div>
   </div>
 </footer>
+<script src="/quick-form.js"></script>
 </body>
 </html>
