@@ -6,6 +6,7 @@
 // Env: AMAZON_LWA_CLIENT_ID, AMAZON_LWA_CLIENT_SECRET, AMAZON_REFRESH_TOKEN
 // (Seller Central → Apps and Services → Develop Apps, a private app that you
 // authorize for your own account), optional AMAZON_MARKETPLACE_ID (default US).
+import sharp from "sharp";
 import type { AmazonBook, AmazonOffer, AmazonPrice } from "@shared/listing";
 
 // The hosts can be pointed at a stand-in for testing.
@@ -139,7 +140,7 @@ function spGet<T>(path: string, what: string): Promise<T> {
 interface CatalogItem {
   asin: string;
   summaries?: { itemName?: string; contributors?: { role?: { value?: string }; value: string }[] }[];
-  images?: { images?: { link: string; height?: number }[] }[];
+  images?: { images?: CatalogImage[] }[];
   salesRanks?: { displayGroupRanks?: { rank: number }[]; classificationRanks?: { rank: number }[] }[];
 }
 
@@ -293,24 +294,38 @@ export async function lookupBook(isbn13: string): Promise<AmazonBook | null> {
 }
 
 const MIN_PHOTO_SIDE = 500; // eBay refuses smaller
+const TOO_SMALL_TO_ENLARGE = 150;
 
-// The book's largest Amazon cover photo, as a data URL. null when Amazon has
-// none that's big enough for eBay.
-export async function coverPhoto(asin: string): Promise<string | null> {
-  const qs = new URLSearchParams({ marketplaceIds: marketplaceId(), includedData: "images" });
-  const page = await spGet<{ images?: { images?: { variant?: string; link?: string; height?: number; width?: number }[] }[] }>(
-    `/catalog/2022-04-01/items/${encodeURIComponent(asin)}?${qs}`,
-    "photo lookup",
-  );
-  const longSide = (i: { height?: number; width?: number }) => Math.max(i.height ?? 0, i.width ?? 0);
-  const best = (page.images?.[0]?.images ?? [])
-    .filter((i) => i.link && i.variant === "MAIN" && longSide(i) >= MIN_PHOTO_SIDE)
-    .sort((a, b) => longSide(b) - longSide(a))[0];
-  if (!best) return null;
+interface CatalogImage {
+  variant?: string;
+  link?: string;
+  height?: number;
+  width?: number;
+}
+
+// The book's largest Amazon cover photo, as a data URL. Many book covers are
+// under eBay's minimum, so those are enlarged. Throws saying why there's none.
+export async function coverPhoto(asin: string | null, isbn13: string): Promise<string> {
+  let images: CatalogImage[];
+  if (asin) {
+    const qs = new URLSearchParams({ marketplaceIds: marketplaceId(), includedData: "images" });
+    const page = await spGet<Pick<CatalogItem, "images">>(`/catalog/2022-04-01/items/${encodeURIComponent(asin)}?${qs}`, "photo lookup");
+    images = page.images?.[0]?.images ?? [];
+  } else {
+    images = (await findByIsbn13(isbn13))?.images?.[0]?.images ?? [];
+  }
+  const longSide = (i: CatalogImage) => Math.max(i.height ?? 0, i.width ?? 0);
+  const front = images.filter((i) => i.variant === "MAIN");
+  const best = (front.length ? front : images).filter((i) => i.link).sort((a, b) => longSide(b) - longSide(a))[0];
+  if (!best) throw new Error("Amazon has no photo of it");
   const res = await fetch(best.link!, { signal: AbortSignal.timeout(20_000) });
-  const type = (res.headers.get("content-type") ?? "").split(";")[0].trim();
-  if (!res.ok || !type.startsWith("image/")) throw new Error(`Amazon's photo didn't download (${res.status})`);
-  return `data:${type};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
+  if (!res.ok) throw new Error(`Amazon's photo didn't download (${res.status})`);
+  const photo = sharp(Buffer.from(await res.arrayBuffer()));
+  const { width = 0, height = 0 } = await photo.metadata();
+  if (Math.max(width, height) < TOO_SMALL_TO_ENLARGE) throw new Error("Amazon's photo is too small to use");
+  if (Math.max(width, height) < MIN_PHOTO_SIDE) photo.resize(width >= height ? { width: 600 } : { height: 600 });
+  const jpeg = await photo.flatten({ background: "#ffffff" }).jpeg({ quality: 90 }).toBuffer();
+  return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
 }
 
 // --- Listing books you ship yourself ---

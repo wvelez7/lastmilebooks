@@ -1,7 +1,7 @@
 import { looksLikeSameBook, titleSearchWords } from "@shared/bookTitle";
 import { toIsbn13 } from "@shared/profit";
 import { inventoryStore } from "./store";
-import { API_HOST, appToken, tokenRequest } from "./ebayApp";
+import { API_HOST, MEDIA_HOST, appToken, tokenRequest } from "./ebayApp";
 
 // eBay: OAuth user token (authorization-code grant, refreshed automatically),
 // the Fulfillment API to read orders, and the Trading API to change listing
@@ -144,12 +144,17 @@ export async function listOrdersSince(since: Date): Promise<EbayOrder[]> {
 
 // ---- Listings (Trading API) -----------------------------------------------
 
-const NO_PHOTO = "21919136"; // "Add at least 1 photo"
+// "Add at least 1 photo", "at least 500 pixels" and "Picture is missing": what
+// eBay says when its catalog has no photo, or one it won't accept itself.
+const PHOTO_ERRORS = ["21919136", "21919137", "21916034"];
 const ALREADY_CLOSED = "1047"; // "The auction has already been closed"
 
 class TradingError extends Error {
   constructor(message: string, public codes: string[]) {
     super(message);
+  }
+  isAboutPhotos(): boolean {
+    return this.codes.some((c) => PHOTO_ERRORS.includes(c)) || /\b(photo|picture)s?\b/i.test(this.message);
   }
 }
 
@@ -379,33 +384,46 @@ export interface NewListing {
   // Your own photos, as data URLs. Without them eBay's catalog photo is used,
   // and Amazon's (fetched only then) when eBay's catalog has none.
   photos?: string[];
-  amazonPhoto?: () => Promise<string | null>;
+  amazonPhoto?: () => Promise<string>; // throws saying why there is none
 }
 
-// Puts one photo on eBay's servers and returns its address.
+// Puts one photo on eBay's servers and returns its address. eBay deletes it
+// after 30 days unless a listing uses it.
 async function uploadPhoto(dataUrl: string): Promise<string> {
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(dataUrl);
+  const m = /^data:(image\/(jpeg|png|webp));base64,(.+)$/.exec(dataUrl);
   if (!m) throw new Error("That photo isn't a JPG, PNG or WebP");
+  const headers = { Authorization: `Bearer ${await accessToken()}`, Accept: "application/json" };
   const form = new FormData();
-  form.append(
-    "XML Payload",
-    `<?xml version="1.0" encoding="utf-8"?><UploadSiteHostedPicturesRequest xmlns="urn:ebay:apis:eBLBaseComponents"><PictureSet>Supersize</PictureSet></UploadSiteHostedPicturesRequest>`,
-  );
-  form.append("image", new Blob([Buffer.from(m[2], "base64")], { type: m[1] }), "book.jpg");
-  const res = await fetch(`${API_HOST}/ws/api.dll`, {
-    method: "POST",
-    headers: {
-      "X-EBAY-API-CALL-NAME": "UploadSiteHostedPictures",
-      "X-EBAY-API-SITEID": "0",
-      "X-EBAY-API-COMPATIBILITY-LEVEL": "1193",
-      "X-EBAY-API-IAF-TOKEN": await accessToken(),
-    },
-    body: form,
-  });
-  const xml = await res.text();
-  const url = tag(xml, "FullURL");
-  if (!url) throw new Error(`eBay didn't take the photo: ${tag(xml, "LongMessage") ?? res.status}`);
+  form.append("image", new Blob([Buffer.from(m[3], "base64")], { type: m[1] }), `book.${m[2] === "jpeg" ? "jpg" : m[2]}`);
+  const res = await fetch(`${MEDIA_HOST}/commerce/media/v1_beta/image/create_image_from_file`, { method: "POST", headers, body: form });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`eBay didn't take the photo: ${mediaError(text) ?? res.status}`);
+  let url = parseImageUrl(text);
+  const id = res.headers.get("location")?.split("/").pop();
+  if (!url && id) {
+    const image = await fetch(`${MEDIA_HOST}/commerce/media/v1_beta/image/${id}`, { headers });
+    url = parseImageUrl(await image.text());
+  }
+  if (!url) throw new Error("eBay took the photo but didn't say where it is");
   return url;
+}
+
+function parseJson(text: string): Record<string, unknown> {
+  try {
+    return JSON.parse(text) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function parseImageUrl(text: string): string | undefined {
+  const url = parseJson(text).imageUrl;
+  return typeof url === "string" ? url : undefined;
+}
+
+function mediaError(text: string): string | undefined {
+  const first = (parseJson(text).errors as { message?: string; longMessage?: string }[] | undefined)?.[0];
+  return first?.longMessage ?? first?.message;
 }
 
 const pictureXml = (urls: string[]) =>
@@ -418,7 +436,6 @@ async function addMissingPhoto(itemId: string, listing: NewListing): Promise<boo
     const live = await trading("GetItem", `<ItemID>${itemId}</ItemID><DetailLevel>ReturnAll</DetailLevel>`);
     if (tag(live, "StockPhotoURL") || tag(live, "PictureURL") || tag(live, "GalleryURL")) return false;
     const photo = await listing.amazonPhoto!();
-    if (!photo) return false;
     await trading("ReviseFixedPriceItem", `<Item><ItemID>${itemId}</ItemID>${pictureXml([await uploadPhoto(photo)])}</Item>`);
     return true;
   } catch (e) {
@@ -465,11 +482,16 @@ export async function createListing(listing: NewListing): Promise<{ itemId: stri
   try {
     xml = await add(photos);
   } catch (e) {
-    // eBay only says its catalog has no photo by refusing the listing.
-    if (photos.length || !(e instanceof TradingError) || !e.codes.includes(NO_PHOTO)) throw e;
-    const amazonPhoto = await listing.amazonPhoto?.();
-    if (!amazonPhoto) throw e;
-    xml = await add([await uploadPhoto(amazonPhoto)]);
+    // eBay only says its catalog photo won't do by refusing the listing.
+    if (photos.length || !listing.amazonPhoto || !(e instanceof TradingError) || !e.isAboutPhotos()) throw e;
+    inventoryStore.log("info", `eBay's catalog photo didn't work, trying Amazon's (${e.message})`, listing.sku);
+    let uploaded: string;
+    try {
+      uploaded = await uploadPhoto(await listing.amazonPhoto());
+    } catch (why) {
+      throw new Error(`eBay has no usable photo of this book, and Amazon's couldn't be used: ${(why as Error).message}. Add your own photo, then list it again.`);
+    }
+    xml = await add([uploaded]);
     photoFrom = "Amazon";
   }
   const itemId = tag(xml, "ItemID");
