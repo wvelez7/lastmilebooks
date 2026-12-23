@@ -379,9 +379,10 @@ export default function Inventory() {
                     {new Date(ev.createdAt.includes("T") ? ev.createdAt : `${ev.createdAt}Z`).toLocaleString()}
                   </span>
                   <span
-                    className={
-                      ev.level === "error" ? "text-destructive" : ev.level === "warn" ? "text-amber-600" : undefined
-                    }
+                    // Long web addresses in an error wrap instead of widening the page.
+                    className={`min-w-0 [overflow-wrap:anywhere] ${
+                      ev.level === "error" ? "text-destructive" : ev.level === "warn" ? "text-amber-600" : ""
+                    }`}
                   >
                     {ev.message}
                     {ev.sku && <span className="ml-1 font-mono text-xs text-muted-foreground">{ev.sku}</span>}

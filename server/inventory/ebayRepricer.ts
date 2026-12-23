@@ -13,7 +13,7 @@ import type { EbayListingRow, EbayRepricerRow } from "@shared/schema";
 import { toIsbn13 } from "@shared/profit";
 import { CONDITION_LABELS, CONDITION_ORDER, NO_CHANGES, normalizeCondition } from "@shared/repricer";
 import type { PriceChangeTotals, RepricerCondition } from "@shared/repricer";
-import { DEFAULT_EBAY_REPRICER_SETTINGS, ebayRepricerSettingsSchema, effectiveMin } from "@shared/ebayRepricer";
+import { DEFAULT_EBAY_REPRICER_SETTINGS, ebayRepricerSettingsSchema, effectiveMin, priceAgainst } from "@shared/ebayRepricer";
 import type {
   EbayRepricerChange,
   EbayRepricerJob,
@@ -104,12 +104,7 @@ export function decidePrice(
 
   const myShipping = l.shipping ?? s.shippingEstimate;
   const min = minPrice ?? s.defaultMin;
-  // eBay copies are matched after taking off your shipping; Amazon copies are
-  // beaten by a further percent, since buyers there don't pay you shipping.
-  const wantedFor = (r: Rival) =>
-    r.source === "Amazon"
-      ? round((landed(r) - myShipping) * (1 - s.amazonDiscountPercent / 100) - s.undercut)
-      : round(landed(r) - myShipping - s.undercut);
+  const wantedFor = (r: Rival) => priceAgainst(r.source, landed(r), myShipping, s);
   const lowest = fair.reduce((a, b) => (wantedFor(b) < wantedFor(a) ? b : a));
   const wanted = wantedFor(lowest);
   const out = { ...base, competitorPrice: landed(lowest) };
@@ -285,6 +280,8 @@ async function run(limit?: number): Promise<void> {
     const now = new Date().toISOString();
     for (let i = 0; i < rows.length; i++) {
       const l = rows[i];
+      // The price may have been changed by hand since this check started.
+      l.price = db.select().from(ebayListings).where(eq(ebayListings.itemId, l.itemId)).get()?.price ?? l.price;
       job.step = `Checking eBay: ${i + 1} of ${rows.length} books`;
       job.checked++;
       const isbn = isbnOf(l);
@@ -309,6 +306,7 @@ async function run(limit?: number): Promise<void> {
         saveRepricerRow(l.itemId, { status: `Price check failed: ${(e as Error).message}`, targetPrice: null, held: false, checkedAt: now });
         continue;
       }
+      if (readRepricerRow(l.itemId)?.changedAt !== saved?.changedAt) continue; // changed by hand just now: next check
       let d: Decision;
       if (isPlaceholder(l.price)) {
         const p = placeholderDecision(l, rivals, settings);
@@ -437,9 +435,21 @@ export function setMinPercentBelow(itemIds: string[], percent: number): number {
   return n;
 }
 
+export function saveMin(itemId: string, min: number | null): void {
+  saveRepricerRow(itemId, { minPrice: min });
+}
+
+// The min that applies to one listing now; null if it isn't listed.
+export function currentMin(itemId: string): number | null {
+  const l = db.select().from(ebayListings).where(eq(ebayListings.itemId, itemId)).get();
+  if (!l) return null;
+  const r = readRepricerRow(itemId);
+  return effectiveMin({ minPrice: r?.minPrice ?? null, basePrice: r?.basePrice ?? null, price: l.price }, getSettings()).min;
+}
+
 export function setMin(itemId: string, min: number | null): EbayRepricerListing | null {
   if (!db.select().from(ebayListings).where(eq(ebayListings.itemId, itemId)).get()) return null;
-  saveRepricerRow(itemId, { minPrice: min });
+  saveMin(itemId, min);
   return listListings().find((l) => l.itemId === itemId) ?? null;
 }
 

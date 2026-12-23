@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
+import BulkActions, { SelectBox, SelectRow, useSelection } from "@/components/BulkActions";
+import type { BulkBook } from "@shared/bulk";
 
 // Every book listed on eBay or Amazon, one line per book, in the style of
 // SmartRepricer's inventory: each marketplace's price (editable), the
@@ -599,6 +601,21 @@ export default function InventoryListings({ api }: { api: Api }) {
   const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
   const pageRows = shown.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
+  // Books you've ticked, for the bulk actions. Ones no longer listed drop out.
+  const selection = useSelection();
+  const picked = useMemo((): BulkBook[] => {
+    const onEbay = new Set(all.filter((l) => l.ebay && l.bookKey).map((l) => l.bookKey));
+    return all
+      .filter((l) => selection.keys.has(l.key))
+      .map((l) => ({
+        key: l.key,
+        title: l.title,
+        ebay: l.ebay && { ...l.ebay, id: l.ebay.itemId, allowedMin: null, allowedMax: null },
+        amazon: l.amazon && { ...l.amazon, id: l.amazon.sku },
+        ebayTwin: !l.ebay && onEbay.has(l.bookKey),
+      }));
+  }, [all, selection.keys]);
+
   // Updates one side of one book after a price change, without a reload.
   function patch(key: string, side: "ebay" | "amazon", price: number) {
     setData((d) =>
@@ -741,9 +758,13 @@ export default function InventoryListings({ api }: { api: Api }) {
         </p>
       </CardHeader>
       <CardContent className="overflow-x-auto">
+        <SelectRow selection={selection} picked={picked.length} shown={shown.map((l) => l.key)} />
         <table className="w-full text-sm">
           <thead className="text-left text-muted-foreground">
             <tr className="border-b">
+              <th className="w-11">
+                <SelectBox label="Select this page" keys={pageRows.map((l) => l.key)} selection={selection} />
+              </th>
               <th className="py-2 pr-3 font-medium">Book</th>
               <th className="py-2 pr-3 font-medium">Listed</th>
               <th className="py-2 pr-3 font-medium">eBay</th>
@@ -754,6 +775,9 @@ export default function InventoryListings({ api }: { api: Api }) {
           <tbody>
             {pageRows.map((l) => (
               <tr key={l.key} className="border-b align-top last:border-0">
+                <td className="py-1">
+                  <SelectBox label={`Select ${l.title}`} keys={[l.key]} selection={selection} />
+                </td>
                 <td className="py-3 pr-3">
                   <div className="flex gap-3">
                     {l.imageUrl ? (
@@ -820,7 +844,7 @@ export default function InventoryListings({ api }: { api: Api }) {
             ))}
             {pageRows.length === 0 && (
               <tr>
-                <td colSpan={5} className="py-6 text-center text-muted-foreground">
+                <td colSpan={6} className="py-6 text-center text-muted-foreground">
                   {data ? "No books match." : "Loading…"}
                 </td>
               </tr>
@@ -842,6 +866,7 @@ export default function InventoryListings({ api }: { api: Api }) {
             </div>
           </div>
         )}
+        <BulkActions api={api} books={picked} canList onClear={selection.clear} onFinished={load} />
       </CardContent>
     </Card>
   );

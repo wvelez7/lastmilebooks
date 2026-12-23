@@ -156,13 +156,20 @@ export type LowerMin =
   | { kind: "blocked"; amazonMin: number } // Seller Central's own min would still hold the price up
   | { kind: "saved" }; // the min is low enough now; the price moves at the next check
 
+// Your price if it matched the lowest seller: their total less your shipping.
+export function lowestSellerPrice(l: Pick<RepricerListing, "competitorPrice" | "fba" | "myShipping">, s: RepricerSettings): number | null {
+  if (l.competitorPrice === null) return null;
+  const price = round(l.competitorPrice - (l.fba ? 0 : (l.myShipping ?? s.myShipping)));
+  return price > 0 ? price : null;
+}
+
 // For a book held at its min by a cheaper seller. Prices here are before
 // shipping, so the new min is the lowest seller's total less your shipping.
 export function lowerMinOption(l: RepricerListing, s: RepricerSettings, now = Date.now()): LowerMin | null {
   // A template's profit floor isn't the book's min, so lowering that won't help.
-  if (!l.status?.startsWith("At min") || l.status.includes("floor") || l.competitorPrice === null) return null;
-  const lowest = round(l.competitorPrice - (l.fba ? 0 : (l.myShipping ?? s.myShipping)));
-  if (lowest <= 0) return null;
+  if (!l.status?.startsWith("At min") || l.status.includes("floor")) return null;
+  const lowest = lowestSellerPrice(l, s);
+  if (lowest === null) return null;
   if (l.amazonMin !== null && l.amazonMin > lowest) return { kind: "blocked", amazonMin: l.amazonMin };
   const range = effectiveMinMax(l, s, now);
   // A template can have a min of its own, which only one set by hand overrides.

@@ -97,6 +97,27 @@ export function effectiveMin(
   return { min: s.defaultMin, source: "default" };
 }
 
+// What to charge against one other copy (its price with shipping). eBay copies
+// are matched after taking off your shipping; Amazon copies are beaten by a
+// further percent, since buyers there don't pay you shipping.
+export function priceAgainst(source: "eBay" | "Amazon", landed: number, myShipping: number, s: EbayRepricerSettings): number {
+  return source === "Amazon"
+    ? round((landed - myShipping) * (1 - s.amazonDiscountPercent / 100) - s.undercut)
+    : round(landed - myShipping - s.undercut);
+}
+
+// The price the repricer would want with no min in the way.
+export function wantedPrice(
+  l: Pick<EbayRepricerListing, "ebayPrice" | "amazonPrice" | "shipping">,
+  s: EbayRepricerSettings,
+): number | null {
+  const myShipping = l.shipping ?? s.shippingEstimate;
+  const wanted: number[] = [];
+  if (l.ebayPrice !== null) wanted.push(priceAgainst("eBay", l.ebayPrice, myShipping, s));
+  if (l.amazonPrice !== null) wanted.push(priceAgainst("Amazon", l.amazonPrice, myShipping, s));
+  return wanted.length ? Math.min(...wanted) : null;
+}
+
 export interface EbayRepricerJob {
   running: boolean;
   step: string | null;

@@ -1,6 +1,6 @@
 import { toIsbn13 } from "@shared/profit";
-import { effectiveMin } from "@shared/ebayRepricer";
-import { effectiveMinMax } from "@shared/repricer";
+import { effectiveMin, wantedPrice } from "@shared/ebayRepricer";
+import { effectiveMinMax, lowestSellerPrice } from "@shared/repricer";
 import type { AmazonSide, EbaySide, InventoryListing, InventoryListingsResponse, LowestOffer, MatchResult } from "@shared/inventoryMarket";
 import { matchMin, matchPrice } from "@shared/inventoryMarket";
 import { isbn10 } from "./ebayRepricer";
@@ -95,6 +95,7 @@ export function listInventory(): InventoryListingsResponse {
         min: round(range.min),
         max: round(range.max),
         minMaxSource: range.source,
+        matchPrice: lowestSellerPrice(a, amazonSettings),
         allowedMin: a.amazonMin,
         allowedMax: a.amazonMax,
         hasBuyBox: a.hasBuyBox,
@@ -121,6 +122,7 @@ export function listInventory(): InventoryListingsResponse {
       min: round(min.min),
       minSource: min.source,
       max: null,
+      matchPrice: wantedPrice(e, ebaySettings),
       listedAt: startedAt.get(e.itemId) ?? null,
       status: e.status,
       checkedAt: e.checkedAt,
