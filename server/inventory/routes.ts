@@ -30,6 +30,8 @@ import * as amazonReinstate from "./amazonReinstate";
 import * as amazonOffers from "./amazonOffers";
 import * as ebayRepricer from "./ebayRepricer";
 import { listInventory, matchLowest } from "./inventoryMarket";
+import { crosslistToEbay, previewCrosslist } from "./crosslist";
+import { rememberUnlinked } from "./links";
 import { matchInputSchema, priceInputSchema } from "@shared/inventoryMarket";
 import { ebayRepricerSettingsSchema, priceChangeSchema } from "@shared/ebayRepricer";
 import * as profit from "./profit";
@@ -91,6 +93,25 @@ export function registerInventoryRoutes(app: Express) {
     }
   });
 
+  // "List on eBay" for a book that's only on Amazon: first what would be listed, then listing it.
+  app.get("/api/inventory/listings/amazon/:sku/crosslist", requireAdmin, async (req, res) => {
+    try {
+      res.json(await previewCrosslist(String(req.params.sku)));
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/inventory/listings/amazon/:sku/crosslist", requireAdmin, async (req, res) => {
+    const parsed = priceInputSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Enter a price from $0.99 to $10,000" });
+    try {
+      res.json(await crosslistToEbay(String(req.params.sku), parsed.data.price, req.actor!.name));
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
   app.put("/api/inventory/listings/amazon/:sku/price", requireAdmin, async (req, res) => {
     const parsed = priceInputSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Enter a price from $0.99 to $10,000" });
@@ -118,6 +139,7 @@ export function registerInventoryRoutes(app: Express) {
     const item = inventoryStore.getById(Number(req.params.id));
     if (!item) return res.status(404).json({ error: "not_found" });
     inventoryStore.deleteItem(item.id);
+    rememberUnlinked(item);
     inventoryStore.log("info", "Removed from sync (listings left as they are)", item.sku);
     res.status(204).end();
   });

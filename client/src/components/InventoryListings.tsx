@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
-import type { AmazonSide, EbaySide, InventoryListing, InventoryListingsResponse, MatchResult } from "@shared/inventoryMarket";
+import type { AmazonSide, CrosslistPreview, EbaySide, InventoryListing, InventoryListingsResponse, MatchResult } from "@shared/inventoryMarket";
 import { matchMin, matchPrice } from "@shared/inventoryMarket";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -311,6 +311,112 @@ function AmazonCell({
   );
 }
 
+// For a book that's only on Amazon: shows what would go on eBay, then lists it.
+function CrosslistButton({
+  load,
+  onList,
+}: {
+  load: () => Promise<CrosslistPreview>;
+  onList: (price: number) => Promise<void>;
+}) {
+  const [preview, setPreview] = useState<CrosslistPreview | null>(null);
+  const [price, setPrice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function attempt(fn: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!preview) {
+    return (
+      <div className="max-w-[13rem] space-y-1">
+        <div className="text-muted-foreground">Not listed</div>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 px-2 text-xs"
+          disabled={busy}
+          onClick={() =>
+            void attempt(async () => {
+              const p = await load();
+              setPreview(p);
+              setPrice(p.price.toFixed(2));
+            })
+          }
+        >
+          {busy ? "Checking Amazon…" : "List on eBay"}
+        </Button>
+        {error && <div role="alert" className="text-xs text-destructive">{error}</div>}
+      </div>
+    );
+  }
+
+  const value = Number(price);
+  const valid = price.trim() !== "" && Number.isFinite(value) && value >= 0.99 && value <= 10000;
+  const list = () => {
+    if (valid) void attempt(() => onList(Math.round(value * 100) / 100));
+  };
+  const low = preview.ebayLowest;
+  return (
+    <div className="w-52 space-y-1.5 rounded border bg-muted/40 p-2 text-xs">
+      <div className="font-medium">List on eBay</div>
+      <div>
+        {preview.condition}, {preview.quantity} {preview.quantity === 1 ? "copy" : "copies"}
+      </div>
+      {preview.note && <div className="line-clamp-3 text-muted-foreground">{preview.note}</div>}
+      <div className="flex items-center gap-1">
+        <span className="text-muted-foreground">$</span>
+        <Input
+          aria-label="eBay price"
+          className="h-8 w-20 px-2 tabular-nums"
+          inputMode="decimal"
+          value={price}
+          disabled={busy}
+          onChange={(e) => setPrice(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") list();
+            if (e.key === "Escape") setPreview(null);
+          }}
+        />
+        <span className="text-muted-foreground">+ your shipping</span>
+      </div>
+      <div className="text-muted-foreground">
+        {low ? (
+          <>
+            Lowest on eBay:{" "}
+            <a className="underline" href={low.url ?? undefined} target="_blank" rel="noreferrer">
+              {money(low.price)}
+              {low.shipping === null ? "" : low.shipping === 0 ? ", free shipping" : ` + ${money(low.shipping)}`}
+            </a>
+            {low.condition ? ` (${low.condition})` : ""}
+          </>
+        ) : (
+          "No other copies found on eBay"
+        )}
+      </div>
+      {error && <div role="alert" className="text-destructive">{error}</div>}
+      <div className="flex gap-1 pt-1">
+        <Button size="sm" className="h-8 px-2 text-xs" disabled={!valid || busy} onClick={list}>
+          {busy ? "Listing…" : "List it"}
+        </Button>
+        <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={busy} onClick={() => setPreview(null)}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 // What "Match Lowest Price" would do on each marketplace, for the confirm step.
 function matchPlan(l: InventoryListing) {
   if (!l.lowest) return [];
@@ -556,6 +662,14 @@ export default function InventoryListings({ api }: { api: Api }) {
     }
   }
 
+  const crosslistUrl = (l: InventoryListing) => `/api/inventory/listings/amazon/${encodeURIComponent(l.amazon!.sku)}/crosslist`;
+
+  async function crosslist(l: InventoryListing, price: number) {
+    await api("POST", crosslistUrl(l), { price });
+    toast({ title: `Listed on eBay at ${money(price)}`, description: "When it sells on one, it comes down on the other." });
+    await load();
+  }
+
   async function savePrice(l: InventoryListing, side: "ebay" | "amazon", price: number) {
     const url =
       side === "ebay"
@@ -682,6 +796,8 @@ export default function InventoryListings({ api }: { api: Api }) {
                       onSave={(p) => savePrice(l, "ebay", p)}
                       onSaveMinMax={(min) => saveMinMax(l, "ebay", min, null)}
                     />
+                  ) : l.amazon ? (
+                    <CrosslistButton load={() => api("GET", crosslistUrl(l))} onList={(p) => crosslist(l, p)} />
                   ) : (
                     <span className="text-muted-foreground">Not listed</span>
                   )}
