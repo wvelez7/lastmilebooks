@@ -1,6 +1,7 @@
 // eBay calls that only need the application keys. Kept apart from ./ebay, which
 // opens the database, so command-line scripts can use them.
 export const API_HOST = process.env.EBAY_API_HOST || "https://api.ebay.com"; // overridden to test against a stand-in
+export const MEDIA_HOST = process.env.EBAY_MEDIA_HOST || "https://apim.ebay.com"; // photo uploads have their own address
 
 function basicAuth(): string {
   const raw = `${process.env.EBAY_CLIENT_ID}:${process.env.EBAY_CLIENT_SECRET}`;
