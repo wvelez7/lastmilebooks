@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { forgetAdminKey, readAdminKey, saveAdminKey } from "@/lib/adminKey";
-import { CONDITION_LABELS, effectiveMinMax, normalizeCondition } from "@shared/repricer";
+import { CONDITION_LABELS, effectiveMinMax, lowerMinOption, normalizeCondition } from "@shared/repricer";
 import type { MinMaxSource, RepricerChange, RepricerJob, RepricerListing, RepricerSettings } from "@shared/repricer";
 import type { RepricerTemplate } from "@shared/selling";
 import AdminNav from "@/components/AdminNav";
@@ -232,6 +232,44 @@ function MinMaxEditor({
         Cancel
       </Button>
     </form>
+  );
+}
+
+// One tap to let a book held at its min match the lowest seller.
+function LowerMinButton({
+  listing,
+  settings,
+  onSave,
+}: {
+  listing: RepricerListing;
+  settings: RepricerSettings;
+  onSave: (min: number, max: number) => Promise<void>;
+}) {
+  const [saving, setSaving] = useState(false);
+  const option = lowerMinOption(listing, settings);
+  if (!option) return null;
+  if (option.kind === "saved") return <p className="mt-1 text-xs text-muted-foreground">Min lowered: used from the next check</p>;
+  if (option.kind === "blocked") {
+    return <p className="mt-1 text-xs text-muted-foreground">Seller Central's min is {money(option.amazonMin)}: lower it there first</p>;
+  }
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      className="mt-1 flex min-h-11 whitespace-nowrap"
+      disabled={saving}
+      title="Sets this book's min to the lowest seller's price, less your shipping"
+      onClick={() => {
+        setSaving(true);
+        // A failed save has already shown its message.
+        void onSave(option.min, option.max)
+          .catch(() => {})
+          .finally(() => setSaving(false));
+      }}
+    >
+      Lower min to {money(option.min)}
+    </Button>
   );
 }
 
@@ -604,7 +642,12 @@ export default function Repricer() {
                             {l.hasBuyBox && <div className="text-xs text-green-700">Buy Box</div>}
                           </td>
                           <td className="py-2 pr-3">
-                            {settings && <MinMaxEditor listing={l} settings={settings} onSave={(mn, mx) => saveMinMax(l.sku, mn, mx)} />}
+                            {settings && (
+                              <>
+                                <MinMaxEditor listing={l} settings={settings} onSave={(mn, mx) => saveMinMax(l.sku, mn, mx)} />
+                                <LowerMinButton listing={l} settings={settings} onSave={(mn, mx) => saveMinMax(l.sku, mn, mx)} />
+                              </>
+                            )}
                           </td>
                           <td className="py-2 text-muted-foreground">{whyText(l)}</td>
                         </tr>
