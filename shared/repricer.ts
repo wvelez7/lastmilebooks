@@ -150,6 +150,26 @@ function baseMinMax(
   return { min: s.defaultMin, max: s.defaultMax, source: "default" };
 }
 
+export type LowerMin =
+  | { kind: "offer"; min: number; max: number } // the min that lets the book match the lowest seller
+  | { kind: "blocked"; amazonMin: number } // Seller Central's own min would still hold the price up
+  | { kind: "saved" }; // the min is low enough now; the price moves at the next check
+
+// For a book held at its min by a cheaper seller. Prices here are before
+// shipping, so the new min is the lowest seller's total less your shipping.
+export function lowerMinOption(l: RepricerListing, s: RepricerSettings, now = Date.now()): LowerMin | null {
+  // A template's profit floor isn't the book's min, so lowering that won't help.
+  if (!l.status?.startsWith("At min") || l.status.includes("floor") || l.competitorPrice === null) return null;
+  const lowest = round(l.competitorPrice - (l.fba ? 0 : (l.myShipping ?? s.myShipping)));
+  if (lowest <= 0) return null;
+  if (l.amazonMin !== null && l.amazonMin > lowest) return { kind: "blocked", amazonMin: l.amazonMin };
+  const range = effectiveMinMax(l, s, now);
+  // A template can have a min of its own, which only one set by hand overrides.
+  const templateMin = l.templateName !== null && range.source !== "manual";
+  if (range.min <= lowest && !templateMin) return { kind: "saved" };
+  return { kind: "offer", min: lowest, max: Math.max(range.max, lowest) };
+}
+
 export interface RepricerJob {
   running: boolean;
   step: string | null;
