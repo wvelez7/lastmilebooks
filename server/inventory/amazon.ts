@@ -514,6 +514,30 @@ export async function getOfferDetails(sku: string): Promise<OfferDetails> {
   };
 }
 
+export const PHOTOS_PER_CALL = 20; // the most Amazon takes at once
+const THUMBNAIL_HEIGHT = 130; // sharp at the size the admin pages show
+
+// Small cover photos for up to 20 books, by ASIN. Books without one are left out.
+export async function coverThumbnails(asins: string[]): Promise<Map<string, string>> {
+  const qs = new URLSearchParams({
+    identifiers: asins.join(","),
+    identifiersType: "ASIN",
+    marketplaceIds: marketplaceId(),
+    includedData: "images",
+    pageSize: String(PHOTOS_PER_CALL),
+  });
+  const page = await spGet<{ items?: CatalogItem[] }>(`/catalog/2022-04-01/items?${qs}`, "photo lookup");
+  const out = new Map<string, string>();
+  for (const item of page.items ?? []) {
+    const images = (item.images?.[0]?.images ?? []).filter((i) => i.link);
+    const front = images.filter((i) => i.variant === "MAIN");
+    const bySize = (front.length ? front : images).sort((a, b) => (a.height ?? 0) - (b.height ?? 0));
+    const best = bySize.find((i) => (i.height ?? 0) >= THUMBNAIL_HEIGHT) ?? bySize.at(-1);
+    if (best) out.set(item.asin, best.link!);
+  }
+  return out;
+}
+
 // For books whose ASIN isn't their ISBN-10 (979 ISBNs and some older books).
 export async function isbnForAsin(asin: string): Promise<string | null> {
   const qs = new URLSearchParams({ marketplaceIds: marketplaceId(), includedData: "identifiers" });
