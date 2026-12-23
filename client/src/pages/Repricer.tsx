@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
+import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,13 +22,35 @@ import type { HistoryBook, HistoryEntry } from "@/components/PriceHistoryDialog"
 
 const SHOWN = 200;
 
+// The headings sort by their column; the menu lists the same sorts, plus total
+// price change, which has no column of its own.
 const SORTS = [
-  { key: "title", label: "Title" },
-  { key: "price", label: "Price, high to low" },
-  { key: "lowered", label: "Total price change: most lowered" },
-  { key: "raised", label: "Total price change: most raised" },
+  { value: "title:asc", label: "Title, A to Z" },
+  { value: "title:desc", label: "Title, Z to A" },
+  { value: "price:asc", label: "Your price, low to high" },
+  { value: "price:desc", label: "Your price, high to low" },
+  { value: "lowest:asc", label: "Lowest seller, low to high" },
+  { value: "lowest:desc", label: "Lowest seller, high to low" },
+  { value: "newPrice:asc", label: "New price, low to high" },
+  { value: "newPrice:desc", label: "New price, high to low" },
+  { value: "min:asc", label: "Min, low to high" },
+  { value: "min:desc", label: "Min, high to low" },
+  { value: "why:asc", label: "Why, A to Z" },
+  { value: "why:desc", label: "Why, Z to A" },
+  { value: "netChange:asc", label: "Total price change: most lowered" },
+  { value: "netChange:desc", label: "Total price change: most raised" },
 ] as const;
-type SortKey = (typeof SORTS)[number]["key"];
+type Sort = (typeof SORTS)[number]["value"];
+type SortColumn = Sort extends `${infer C}:${string}` ? C : never;
+
+const COLUMNS: { key: SortColumn; label: string }[] = [
+  { key: "title", label: "Book" },
+  { key: "price", label: "Your price" },
+  { key: "lowest", label: "Lowest seller" },
+  { key: "newPrice", label: "New price" },
+  { key: "min", label: "Min–max" },
+  { key: "why", label: "Why" },
+];
 
 const FILTERS = [
   { key: "all", label: "All" },
@@ -55,6 +78,63 @@ function money(n: number | null | undefined): string {
 const willChange = (l: RepricerListing) => l.targetPrice !== null && Math.abs(l.targetPrice - l.price) >= 0.01;
 const isProblem = (l: RepricerListing) =>
   l.status !== null && /failed|isn't repriced|is above max/i.test(l.status);
+
+// What the table shows in the Why column.
+const whyText = (l: RepricerListing) => `${l.templateName ? `${l.templateName}: ` : ""}${l.status ?? "Not checked yet"}`;
+
+// Null means the cell has nothing to sort by, such as "no change".
+function sortValue(l: RepricerListing, column: Exclude<SortColumn, "title">, settings: RepricerSettings | null): number | string | null {
+  switch (column) {
+    case "price":
+      return l.price;
+    case "lowest":
+      return l.competitorPrice;
+    case "newPrice":
+      return willChange(l) ? l.targetPrice : null;
+    case "min":
+      return settings && effectiveMinMax(l, settings).min;
+    case "why":
+      return whyText(l);
+    case "netChange":
+      return l.netChange;
+  }
+}
+
+// Listings come sorted by title, and equal rows keep that order. Rows with
+// nothing to sort by go last in both directions.
+function sortListings(listings: RepricerListing[], sort: Sort, settings: RepricerSettings | null): RepricerListing[] {
+  const [column, direction] = sort.split(":") as [SortColumn, "asc" | "desc"];
+  if (column === "title") return direction === "asc" ? listings : [...listings].reverse();
+  const sign = direction === "asc" ? 1 : -1;
+  return listings
+    .map((l) => ({ l, v: sortValue(l, column, settings) }))
+    .sort((a, b) => {
+      if (a.v === null || b.v === null) return Number(a.v === null) - Number(b.v === null);
+      if (typeof a.v === "string" || typeof b.v === "string") return sign * String(a.v).localeCompare(String(b.v));
+      return sign * (a.v - b.v);
+    })
+    .map(({ l }) => l);
+}
+
+function SortHeader({ column, label, sort, onSort }: { column: SortColumn; label: string; sort: Sort; onSort: (s: Sort) => void }) {
+  const direction = sort === `${column}:asc` ? "asc" : sort === `${column}:desc` ? "desc" : null;
+  const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ChevronsUpDown;
+  return (
+    <th
+      className="pr-3 font-medium last:pr-0"
+      aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : undefined}
+    >
+      <button
+        type="button"
+        className={`flex min-h-11 w-full items-center gap-1 py-2 text-left hover:text-foreground ${direction ? "text-foreground" : ""}`}
+        onClick={() => onSort(direction === "asc" ? `${column}:desc` : `${column}:asc`)}
+      >
+        {label}
+        <Icon className={`h-3.5 w-3.5 shrink-0 ${direction ? "" : "opacity-50"}`} aria-hidden />
+      </button>
+    </th>
+  );
+}
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -170,7 +250,7 @@ export default function Repricer() {
   const [listingsAt, setListingsAt] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterKey>("all");
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<SortKey>("title");
+  const [sort, setSort] = useState<Sort>("title:asc");
   const [historyBook, setHistoryBook] = useState<HistoryBook | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -316,12 +396,8 @@ export default function Repricer() {
         return true;
       })
       .filter((l) => !q || l.title.toLowerCase().includes(q) || l.sku.toLowerCase().includes(q) || l.asin.toLowerCase().includes(q));
-    // Listings come sorted by title.
-    if (sort === "price") out.sort((a, b) => b.price - a.price);
-    else if (sort === "lowered") out.sort((a, b) => a.netChange - b.netChange);
-    else if (sort === "raised") out.sort((a, b) => b.netChange - a.netChange);
-    return out;
-  }, [listings, filter, search, sort]);
+    return sortListings(out, sort, settings);
+  }, [listings, filter, search, sort, settings]);
 
   if (!adminKey) {
     return (
@@ -452,10 +528,10 @@ export default function Repricer() {
                 aria-label="Sort"
                 className="flex h-10 rounded-md border border-input bg-background px-3 text-sm"
                 value={sort}
-                onChange={(e) => setSort(e.target.value as SortKey)}
+                onChange={(e) => setSort(e.target.value as Sort)}
               >
                 {SORTS.map((s) => (
-                  <option key={s.key} value={s.key}>
+                  <option key={s.value} value={s.value}>
                     {s.label}
                   </option>
                 ))}
@@ -468,12 +544,9 @@ export default function Repricer() {
                 <table className="w-full text-sm">
                   <thead className="text-left text-muted-foreground">
                     <tr className="border-b">
-                      <th className="py-2 pr-3 font-medium">Book</th>
-                      <th className="py-2 pr-3 font-medium">Your price</th>
-                      <th className="py-2 pr-3 font-medium">Lowest seller</th>
-                      <th className="py-2 pr-3 font-medium">New price</th>
-                      <th className="py-2 pr-3 font-medium">Min–max</th>
-                      <th className="py-2 font-medium">Why</th>
+                      {COLUMNS.map((c) => (
+                        <SortHeader key={c.key} column={c.key} label={c.label} sort={sort} onSort={setSort} />
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
@@ -533,7 +606,7 @@ export default function Repricer() {
                           <td className="py-2 pr-3">
                             {settings && <MinMaxEditor listing={l} settings={settings} onSave={(mn, mx) => saveMinMax(l.sku, mn, mx)} />}
                           </td>
-                          <td className="py-2 text-muted-foreground">{l.templateName && `${l.templateName}: `}{l.status ?? "Not checked yet"}</td>
+                          <td className="py-2 text-muted-foreground">{whyText(l)}</td>
                         </tr>
                       );
                     })}
