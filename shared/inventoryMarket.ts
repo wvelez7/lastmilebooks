@@ -96,4 +96,14 @@ export interface MatchResult {
   error?: string;
 }
 
+// What cross-listing an Amazon book to eBay would list, for the confirm step.
+export interface CrosslistPreview {
+  isbn13: string;
+  condition: string;
+  note: string;
+  quantity: number;
+  price: number; // your Amazon price, to start from
+  ebayLowest: { price: number; shipping: number | null; condition: string | null; url: string | null } | null;
+}
+
 export const matchInputSchema = z.object({ key: z.string().min(1) });

@@ -7,6 +7,7 @@ import * as amazon from "./amazon";
 import * as abebooks from "./abebooks";
 import { fulfilFromFbaIfWanted } from "./orders";
 import { useSuppliesForOrder } from "./supplies";
+import { linkCrossListed, noteQuantity, possibleCopies } from "./links";
 import { sendTeamAlert } from "../email";
 
 // How it works: when a book sells on one marketplace, its quantity here goes
@@ -62,6 +63,11 @@ function savePending(ids: Set<number>): void {
   inventoryStore.setState(PENDING_KEY, JSON.stringify(Array.from(ids)));
 }
 
+// True while a sale or change still has to reach a marketplace.
+export function hasPendingPush(id: number): boolean {
+  return pending().has(id);
+}
+
 // Push the item's current quantity to every connected marketplace except
 // `skip` (the one where the sale happened, which already updated itself).
 export async function pushQuantity(item: InventoryItem, skip?: Platform): Promise<boolean> {
@@ -72,6 +78,7 @@ export async function pushQuantity(item: InventoryItem, skip?: Platform): Promis
     if (!id || !connected(platform)) continue;
     try {
       const result = await setPlatformQuantity(platform, id, item.quantity);
+      if (platform === "ebay" || platform === "amazon") noteQuantity(platform, id, item.quantity);
       inventoryStore.log(
         "info",
         result === "ended"
@@ -132,6 +139,21 @@ async function warnIfOnWhatnot(soldOn: Platform, title: string, sku?: string | n
   }
 }
 
+// Another listing of the same book that the sync can't be sure is the same copy.
+async function warnIfMaybeListed(sale: Sale, title: string): Promise<void> {
+  if (sale.platform !== "amazon" && sale.platform !== "ebay") return;
+  const copies = possibleCopies(sale.platform, sale.listingId, sale.sku);
+  if (copies.length === 0) return;
+  const [where, other] = sale.platform === "amazon" ? ["Amazon", "eBay"] : ["eBay", "Amazon"];
+  const list = copies.map((c) => `${other} ${other === "eBay" ? "item" : "SKU"} ${c.id}`).join(", ");
+  inventoryStore.log("warn", `Sold on ${where}; the same book is on ${other} too (${list}). Take it down there if it was your only copy`, sale.sku);
+  await sendTeamAlert(
+    `Check ${other}: "${title}" sold on ${where}`,
+    `"${title}" just sold on ${where}, and the same book is still listed on ${other} (${list}).\n` +
+      `The sync can't tell whether that's the same copy or another one, so it was left up. If it was your only copy, take it down now.`,
+  ).catch((e) => console.error("[inventory] alert email failed:", e));
+}
+
 export async function recordSale(sale: Sale): Promise<void> {
   if (!inventoryStore.claimSale(sale.saleKey)) return; // already handled
 
@@ -157,6 +179,7 @@ export async function recordSale(sale: Sale): Promise<void> {
   if (!item) {
     // Normal for live-show books that were never cross-listed.
     inventoryStore.log("info", `Sold on ${sale.platform}, not cross-listed: ${sale.title}`, sale.sku);
+    await warnIfMaybeListed(sale, sale.title);
     if (sale.platform !== "whatnot") await warnIfOnWhatnot(sale.platform, sale.title, sale.sku);
     return;
   }
@@ -167,7 +190,10 @@ export async function recordSale(sale: Sale): Promise<void> {
     `Sold ${sale.quantity} on ${sale.platform}; ${updated.quantity} left`,
     item.sku,
   );
+  const soldId = listingId(updated, sale.platform);
+  if (soldId && (sale.platform === "ebay" || sale.platform === "amazon")) noteQuantity(sale.platform, soldId, updated.quantity);
   await pushQuantity(updated, sale.platform);
+  if (updated.quantity === 0 && !(updated.amazonSku && updated.ebayItemId)) await warnIfMaybeListed(sale, updated.title);
   if (sale.platform !== "whatnot" && !updated.whatnotVariantId && updated.quantity === 0) {
     await warnIfOnWhatnot(sale.platform, updated.title, updated.sku);
   }
@@ -354,6 +380,11 @@ export async function runSyncOnce(): Promise<void> {
   if (running) return;
   running = true;
   try {
+    try {
+      linkCrossListed(); // first, so a sale found below comes down everywhere
+    } catch (e) {
+      inventoryStore.log("error", `Could not link listings: ${(e as Error).message}`);
+    }
     if (whatnot.whatnotConfigured()) {
       await pollWhatnot().catch((e) =>
         inventoryStore.log("error", `Whatnot order check failed: ${(e as Error).message}`),

@@ -488,6 +488,44 @@ export function getListingRaw(sku: string): Promise<unknown> {
   return spGet(`/listings/2021-08-01/items/${encodeURIComponent(process.env.AMAZON_SELLER_ID!)}/${encodeURIComponent(sku)}?${qs}`, "listing check");
 }
 
+export interface OfferDetails {
+  quantity: number | null; // null when Amazon doesn't say
+  conditionType: string | null; // e.g. "used_very_good"
+  note: string;
+}
+
+// The stock, condition and note of one of our offers, for listing it elsewhere.
+export async function getOfferDetails(sku: string): Promise<OfferDetails> {
+  type Stock = { fulfillmentChannelCode?: string; fulfillment_channel_code?: string; quantity?: number };
+  const page = (await getListingRaw(sku)) as {
+    summaries?: { conditionType?: string }[];
+    fulfillmentAvailability?: Stock[];
+    attributes?: {
+      condition_type?: { value?: string }[];
+      condition_note?: { value?: string }[];
+      fulfillment_availability?: Stock[];
+    };
+  };
+  const stock = [...(page.fulfillmentAvailability ?? []), ...(page.attributes?.fulfillment_availability ?? [])];
+  return {
+    quantity: stock.find((s) => (s.fulfillmentChannelCode ?? s.fulfillment_channel_code) === "DEFAULT" && s.quantity !== undefined)?.quantity ?? null,
+    conditionType: page.summaries?.[0]?.conditionType ?? page.attributes?.condition_type?.[0]?.value ?? null,
+    note: page.attributes?.condition_note?.[0]?.value ?? "",
+  };
+}
+
+// For books whose ASIN isn't their ISBN-10 (979 ISBNs and some older books).
+export async function isbnForAsin(asin: string): Promise<string | null> {
+  const qs = new URLSearchParams({ marketplaceIds: marketplaceId(), includedData: "identifiers" });
+  const page = await spGet<{
+    identifiers?: { identifiers?: { identifierType: string; identifier: string }[] }[];
+  }>(`/catalog/2022-04-01/items/${encodeURIComponent(asin)}?${qs}`, "catalog lookup");
+  return (page.identifiers ?? [])
+    .flatMap((g) => g.identifiers ?? [])
+    .map((i) => i.identifier)
+    .find((i) => /^97[89]\d{10}$/.test(i)) ?? null;
+}
+
 export interface ListingState {
   statuses: string[]; // e.g. ["DISCOVERABLE"]; "BUYABLE" when it can be bought
   issues: { code: string; message: string; severity: string; categories: string[] }[];
