@@ -401,15 +401,6 @@ function setResult(id: number, set: Partial<BatchItemRow>): void {
   db.update(batchItems).set(set).where(eq(batchItems.id, id)).run();
 }
 
-async function amazonPhoto(sku: string, asin: string): Promise<string | null> {
-  try {
-    return await amazon.coverPhoto(asin);
-  } catch (e) {
-    inventoryStore.log("warn", `Couldn't get Amazon's photo: ${(e as Error).message}`, sku);
-    return null;
-  }
-}
-
 // Lists one book where it's ticked and not already listed (so a retry only
 // redoes what failed), then adds it to inventory under its SKU.
 async function listOne(item: BatchItem): Promise<void> {
@@ -441,7 +432,7 @@ async function listOne(item: BatchItem): Promise<void> {
         price: item.ebayPrice!,
         quantity: item.quantity,
         photos,
-        amazonPhoto: item.amazon ? () => amazonPhoto(item.sku, item.amazon!.asin) : undefined,
+        amazonPhoto: amazon.amazonConfigured() ? () => amazon.coverPhoto(item.amazon?.asin ?? null, item.isbn13) : undefined,
       });
       const url = `https://www.ebay.com/itm/${itemId}`;
       inventoryStore.upsert({ sku: item.sku, title: item.title, quantity, ebayItemId: itemId });
