@@ -22,6 +22,7 @@ export interface EbaySide {
   min: number; // the repricer's floor
   minSource: "manual" | "listed" | "percent" | "default";
   max: null; // the eBay repricer has no max
+  matchPrice: number | null; // what the repricer would charge with no min in the way
   listedAt: string | null;
   status: string | null; // the repricer's last word on it
   checkedAt: string | null;
@@ -37,6 +38,7 @@ export interface AmazonSide {
   min: number;
   max: number;
   minMaxSource: string;
+  matchPrice: number | null; // your price if it matched the lowest Amazon seller
   // Seller Central's own limits; Amazon deactivates an offer priced outside them.
   allowedMin: number | null;
   allowedMax: number | null;

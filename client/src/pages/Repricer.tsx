@@ -8,9 +8,11 @@ import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { forgetAdminKey, readAdminKey, saveAdminKey } from "@/lib/adminKey";
-import { CONDITION_LABELS, effectiveMinMax, lowerMinOption, normalizeCondition } from "@shared/repricer";
+import { CONDITION_LABELS, effectiveMinMax, lowerMinOption, lowestSellerPrice, normalizeCondition } from "@shared/repricer";
 import type { MinMaxSource, RepricerChange, RepricerJob, RepricerListing, RepricerSettings } from "@shared/repricer";
 import type { RepricerTemplate } from "@shared/selling";
+import BulkActions, { SelectBox, SelectRow, useSelection } from "@/components/BulkActions";
+import type { BulkBook } from "@shared/bulk";
 import AdminNav from "@/components/AdminNav";
 import RepricerTemplates from "@/components/RepricerTemplates";
 import type { TemplateReport } from "@/components/RepricerTemplates";
@@ -437,6 +439,31 @@ export default function Repricer() {
     return sortListings(out, sort, settings);
   }, [listings, filter, search, sort, settings]);
 
+  // Books you've ticked, for the bulk actions.
+  const selection = useSelection();
+  const picked = useMemo(
+    (): BulkBook[] =>
+      settings
+        ? listings
+            .filter((l) => selection.keys.has(l.sku))
+            .map((l) => ({
+              key: l.sku,
+              title: l.title,
+              ebay: null,
+              amazon: {
+                id: l.sku,
+                price: l.price,
+                min: effectiveMinMax(l, settings).min,
+                matchPrice: lowestSellerPrice(l, settings),
+                allowedMin: l.amazonMin,
+                allowedMax: l.amazonMax,
+              },
+              ebayTwin: false,
+            }))
+        : [],
+    [listings, settings, selection.keys],
+  );
+
   if (!adminKey) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-muted/30 px-4">
@@ -579,9 +606,13 @@ export default function Repricer() {
               <p className="text-sm text-muted-foreground">No books yet. Press Check now to read your listings from Amazon.</p>
             ) : (
               <div className="overflow-x-auto">
+                <SelectRow selection={selection} picked={picked.length} shown={shown.map((l) => l.sku)} />
                 <table className="w-full text-sm">
                   <thead className="text-left text-muted-foreground">
                     <tr className="border-b">
+                      <th className="w-11">
+                        <SelectBox label="Select the books below" keys={shown.slice(0, SHOWN).map((l) => l.sku)} selection={selection} />
+                      </th>
                       {COLUMNS.map((c) => (
                         <SortHeader key={c.key} column={c.key} label={c.label} sort={sort} onSort={setSort} />
                       ))}
@@ -592,6 +623,9 @@ export default function Repricer() {
                       const cond = normalizeCondition(l.condition);
                       return (
                         <tr key={l.sku} className="border-b align-top">
+                          <td>
+                            <SelectBox label={`Select ${l.title}`} keys={[l.sku]} selection={selection} />
+                          </td>
                           <td className="py-2 pr-3">
                             <button
                               type="button"
@@ -664,6 +698,8 @@ export default function Repricer() {
             )}
           </CardContent>
         </Card>
+
+        <BulkActions api={api} books={picked} canList={false} onClear={selection.clear} onFinished={load} />
 
         <RepricerTemplates templates={templates} report={templateReport} onChanged={load} />
 

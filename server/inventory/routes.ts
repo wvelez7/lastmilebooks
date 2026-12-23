@@ -31,6 +31,8 @@ import * as amazonOffers from "./amazonOffers";
 import * as ebayRepricer from "./ebayRepricer";
 import { listInventory, matchLowest } from "./inventoryMarket";
 import { crosslistToEbay, previewCrosslist } from "./crosslist";
+import { bulkJob, startBulk, stopBulk } from "./bulk";
+import { bulkInputSchema } from "@shared/bulk";
 import { rememberUnlinked } from "./links";
 import { matchInputSchema, priceInputSchema } from "@shared/inventoryMarket";
 import { ebayRepricerSettingsSchema, priceChangeSchema } from "@shared/ebayRepricer";
@@ -122,6 +124,27 @@ export function registerInventoryRoutes(app: Express) {
       res.status(400).json({ error: (e as Error).message });
     }
   });
+
+  // Bulk actions on ticked books: start one, see how far it is, stop it.
+  app.get("/api/inventory/bulk", requireAdmin, (_req, res) => {
+    res.json({ job: bulkJob() });
+  });
+
+  app.post("/api/inventory/bulk/stop", requireAdmin, (_req, res) => {
+    res.json({ job: stopBulk() });
+  });
+
+  for (const kind of ["list", "price", "min"] as const) {
+    app.post(`/api/inventory/bulk/${kind}`, requireAdmin, (req, res) => {
+      const parsed = bulkInputSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Pick up to 5,000 books, with prices from $0.99 to $10,000" });
+      try {
+        res.status(202).json({ job: startBulk(kind, parsed.data.items, req.actor!.name) });
+      } catch (e) {
+        res.status(409).json({ error: (e as Error).message });
+      }
+    });
+  }
 
   // Add or edit a book, then push its quantity everywhere it's listed.
   app.post("/api/inventory/items", requireAdmin, async (req, res) => {

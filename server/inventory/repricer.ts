@@ -510,7 +510,11 @@ async function run(): Promise<void> {
     job.step = settings.enabled ? "Updating prices on Amazon" : "Working out prices (switched off, nothing sent)";
     const now = new Date().toISOString();
     const costs = skuCostMap();
-    for (const row of rows) {
+    for (const listed of rows) {
+      const row = db.select().from(repricerListings).where(eq(repricerListings.sku, listed.sku)).get() ?? listed;
+      // Changed by hand while this check was going: these offers are from before
+      // that, so it waits for the next check.
+      if (row.changedAt !== listed.changedAt) continue;
       const template = templates.find((t) => templateFits(t, row, new Date(now)));
       if (row.fba && !template) {
         db.update(repricerListings).set({ status: "No FBA template covers this book", templateName: null, targetPrice: null, checkedAt: now }).where(eq(repricerListings.sku, row.sku)).run();
@@ -712,13 +716,15 @@ export async function setPriceByHand(sku: string, raw: number): Promise<void> {
 }
 
 // null for both puts the book back on the automatic min/max.
-export function setMinMax(sku: string, min: number | null, max: number | null): RepricerListing | null {
-  const row = db.select().from(repricerListings).where(eq(repricerListings.sku, sku)).get();
-  if (!row) return null;
+export function saveMinMax(sku: string, min: number | null, max: number | null): void {
   db.update(repricerListings)
     .set(min === null || max === null ? { minPrice: null, maxPrice: null, minMaxSource: null } : { minPrice: min, maxPrice: max, minMaxSource: "manual" })
     .where(eq(repricerListings.sku, sku))
     .run();
+}
+
+export function setMinMax(sku: string, min: number | null, max: number | null): RepricerListing | null {
+  saveMinMax(sku, min, max);
   return listListings(true).find((l) => l.sku === sku) ?? null;
 }
 
