@@ -2,7 +2,7 @@ import { ebayListings } from "@shared/schema";
 import type { EbayListingRow } from "@shared/schema";
 import { DEFAULT_SCAN_SETTINGS, scanSettingsSchema, toIsbn13 } from "@shared/profit";
 import type { ScanSettings } from "@shared/profit";
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "../storage";
 import { inventoryStore } from "./store";
 import * as ebay from "./ebay";
@@ -38,6 +38,53 @@ export async function refreshListings(): Promise<void> {
     inventoryStore.log("error", `eBay listing refresh failed: ${(e as Error).message}`);
   } finally {
     refreshing = false;
+  }
+  void turnOnOffers();
+}
+
+const OFFERS_PER_REFRESH = 1000; // keeps a huge store within eBay's daily call limit
+const OFFERS_RETRY_MS = 24 * 60 * 60 * 1000;
+const OFFERS_GIVE_UP = 5; // refused this many in a row: eBay is down, or it's not about the book
+const OFFERS_PAUSE_MS = 6 * 60 * 60 * 1000;
+let turningOnOffers = false;
+let offersPausedUntil = 0;
+
+// Every listing should accept offers (Wes, 2026-12-24), including ones made on
+// eBay itself. Each is switched on once, so turning one off on eBay sticks.
+async function turnOnOffers(): Promise<void> {
+  if (turningOnOffers || Date.now() < offersPausedUntil || !ebay.ebayConnected()) return;
+  turningOnOffers = true;
+  try {
+    const retryBefore = new Date(Date.now() - OFFERS_RETRY_MS).toISOString();
+    const todo = db
+      .select({ itemId: ebayListings.itemId, sku: ebayListings.sku })
+      .from(ebayListings)
+      .where(and(isNull(ebayListings.offersAt), gt(ebayListings.quantity, 0), or(isNull(ebayListings.offersTriedAt), lt(ebayListings.offersTriedAt, retryBefore))))
+      .limit(OFFERS_PER_REFRESH)
+      .all();
+    let on = 0;
+    let failed = 0;
+    let inARow = 0;
+    for (const { itemId, sku } of todo) {
+      const now = new Date().toISOString();
+      try {
+        await ebay.turnOnOffers(itemId);
+        db.update(ebayListings).set({ offersAt: now }).where(eq(ebayListings.itemId, itemId)).run();
+        on++;
+        inARow = 0;
+      } catch (e) {
+        db.update(ebayListings).set({ offersTriedAt: now }).where(eq(ebayListings.itemId, itemId)).run();
+        if (failed++ < 3) inventoryStore.log("warn", `Couldn't turn on offers for eBay listing ${itemId}: ${(e as Error).message}`, sku ?? undefined);
+        if (++inARow < OFFERS_GIVE_UP) continue;
+        offersPausedUntil = Date.now() + OFFERS_PAUSE_MS;
+        break;
+      }
+    }
+    if (on || failed) {
+      inventoryStore.log(failed ? "warn" : "info", `Offers turned on for ${on} eBay listings${failed ? `; ${failed} failed and will be tried again tomorrow` : ""}`);
+    }
+  } finally {
+    turningOnOffers = false;
   }
 }
 
@@ -112,7 +159,7 @@ async function fillMissingDetails(): Promise<void> {
 // the next refresh. Shipping and photo are filled in by that refresh.
 export function addListing(row: Pick<EbayListingRow, "itemId" | "sku" | "title" | "isbn" | "price" | "quantity" | "condition" | "url">): void {
   db.insert(ebayListings)
-    .values({ ...row, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
+    .values({ ...row, startedAt: new Date().toISOString(), offersAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
     .onConflictDoNothing()
     .run();
 }

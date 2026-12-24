@@ -80,6 +80,7 @@ Code lives in `server/inventory/`; the admin page is `/#/inventory` (enter `ADMI
 - A failed update is logged on the admin page, retried every poll, and emailed to the team inboxes once.
 - Cancelled orders are **not** relisted automatically; relist by hand.
 - **Whatnot page** (`/#/whatnot`, `server/inventory/whatnotListings.ts`): puts books from eBay or Amazon on Whatnot as Buy It Now and adds each to every scheduled and live show, checking for new shows every minute. When the last copy sells anywhere else, the Whatnot listing is set to 0 and deleted. Pick one of your Whatnot shipping profiles there first.
+- **Offers**: every eBay listing accepts Best Offers. New ones are created that way, and any other active listing is switched on once after the 15-minute refresh, so turning offers off for one on eBay sticks. Whatnot's API has no Accept Offers setting, so the Whatnot page flags books that still need it switched on in Seller Hub.
 - To copy eBay listings to Whatnot by file instead, run `npx tsx script/ebay-to-whatnot.ts report.csv --shipping "12-15 oz"` on the "All active listings" report, then import the output from Whatnot's Inventory page. Listings arrive as drafts without photos unless you add `--photos`, which copies each listing's eBay photo links and needs `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` in `.env`.
 
 Setup:

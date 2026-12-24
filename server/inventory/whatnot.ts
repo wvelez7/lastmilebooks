@@ -245,8 +245,8 @@ export async function createProduct(p: {
   condition: string;
   packageId: string;
   images: string[];
-}): Promise<string> {
-  const res = await request<{ id: string }>("POST", "/products", {
+}): Promise<{ id: string; url: string | null }> {
+  const res = await request<{ id: string; url?: string | null }>("POST", "/products", {
     title: p.title.slice(0, MAX_TITLE),
     description: p.description,
     external_id: p.sku,
@@ -255,7 +255,7 @@ export async function createProduct(p: {
     dimension_profile: { id: p.packageId },
     media: p.images.slice(0, MAX_IMAGES).map((url) => ({ url })),
   });
-  return res.id;
+  return { id: res.id, url: res.url ?? null };
 }
 
 export async function onlyVariant(productId: string): Promise<string> {

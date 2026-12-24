@@ -144,6 +144,8 @@ export const whatnotListings = sqliteTable("whatnot_listings", {
   shows: text("shows").notNull().default("[]"), // ids of the shows it was added to
   attempts: integer("attempts").notNull().default(0),
   error: text("error"),
+  editUrl: text("edit_url"), // its page in Whatnot's Seller Hub
+  offers: integer("offers", { mode: "boolean" }).notNull().default(false), // marked by hand: Whatnot's API can't turn on Accept Offers
   createdAt: text("created_at").notNull(),
 });
 export type WhatnotListingRow = typeof whatnotListings.$inferSelect;
@@ -192,6 +194,8 @@ export const ebayListings = sqliteTable("ebay_listings", {
   url: text("url"),
   detailsFetchedAt: text("details_fetched_at"), // ISBN etc. come from a slower per-item call
   startedAt: text("started_at"), // when the listing went live on eBay
+  offersAt: text("offers_at"), // when the app made it accept Best Offers
+  offersTriedAt: text("offers_tried_at"), // last time eBay refused to
   updatedAt: text("updated_at").notNull(),
 });
 

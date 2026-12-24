@@ -38,6 +38,8 @@ export interface WhatnotListing {
   status: "draft" | "live" | "removing";
   stuck: boolean; // stopped trying to publish it by itself
   shows: number; // how many of the shows below it's in
+  offers: boolean; // Accept Offers has been switched on in Whatnot
+  editUrl: string; // where to switch it on
   error: string | null;
 }
 
