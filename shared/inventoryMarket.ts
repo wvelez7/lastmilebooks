@@ -90,6 +90,16 @@ export function matchMin(min: number, price: number): number | null {
   return min > price + 0.005 ? Math.max(0.99, cents(price - 1)) : null;
 }
 
+// Whether a price is as low as the repricer may take it, on either marketplace.
+// Seller Central's own minimum counts too, since the repricer won't go under it.
+export function atMin(l: Pick<InventoryListing, "ebay" | "amazon">): boolean {
+  const { ebay, amazon } = l;
+  return (
+    (ebay !== null && ebay.price <= ebay.min + 0.005) ||
+    (amazon !== null && amazon.price <= Math.max(amazon.min, amazon.allowedMin ?? 0) + 0.005)
+  );
+}
+
 export interface MatchResult {
   side: "ebay" | "amazon";
   ok: boolean;
