@@ -44,7 +44,7 @@ export async function refreshListings(): Promise<void> {
 
 const OFFERS_PER_REFRESH = 1000; // keeps a huge store within eBay's daily call limit
 const OFFERS_RETRY_MS = 24 * 60 * 60 * 1000;
-const OFFERS_GIVE_UP = 5; // refused this many in a row: eBay is down, or it's not about the book
+const OFFERS_GIVE_UP = 30; // refused this many in a row: eBay is down, or it's not about the book
 const OFFERS_PAUSE_MS = 6 * 60 * 60 * 1000;
 let turningOnOffers = false;
 let offersPausedUntil = 0;
@@ -64,24 +64,27 @@ async function turnOnOffers(): Promise<void> {
       .all();
     let on = 0;
     let failed = 0;
+    const reasons = new Map<string, number>();
     let inARow = 0;
     for (const { itemId, sku } of todo) {
       const now = new Date().toISOString();
       try {
-        await ebay.turnOnOffers(itemId);
+        await ebay.turnOnOffers(itemId, sku);
         db.update(ebayListings).set({ offersAt: now }).where(eq(ebayListings.itemId, itemId)).run();
         on++;
         inARow = 0;
       } catch (e) {
         db.update(ebayListings).set({ offersTriedAt: now }).where(eq(ebayListings.itemId, itemId)).run();
         if (failed++ < 3) inventoryStore.log("warn", `Couldn't turn on offers for eBay listing ${itemId}: ${(e as Error).message}`, sku ?? undefined);
+        const reason = (e as Error).message.replace(/^eBay .*? failed: /, "").slice(0, 120);
+        reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
         if (++inARow < OFFERS_GIVE_UP) continue;
         offersPausedUntil = Date.now() + OFFERS_PAUSE_MS;
         break;
       }
     }
     if (on || failed) {
-      inventoryStore.log(failed ? "warn" : "info", `Offers turned on for ${on} eBay listings${failed ? `; ${failed} failed and will be tried again tomorrow` : ""}`);
+      inventoryStore.log(failed ? "warn" : "info", `Offers turned on for ${on} eBay listings${failed ? `; ${failed} failed and will be tried again tomorrow (${Array.from(reasons, ([why, n]) => `${n}: ${why}`).join("; ")})` : ""}`);
     }
   } finally {
     turningOnOffers = false;
@@ -165,6 +168,7 @@ export function addListing(row: Pick<EbayListingRow, "itemId" | "sku" | "title" 
 }
 
 export function startListingRefresh(): void {
+  db.update(ebayListings).set({ offersTriedAt: null }).run(); // an update may have fixed why eBay refused
   setInterval(() => void refreshListings(), REFRESH_MS);
   setTimeout(() => void refreshListings(), 10_000);
 }

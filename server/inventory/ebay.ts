@@ -265,9 +265,40 @@ export async function setListingPrice(itemId: string, price: number): Promise<vo
 const OFFERS_ON = "<BestOfferDetails><BestOfferEnabled>true</BestOfferEnabled></BestOfferDetails>";
 
 // Lets buyers send offers on a listing that's already up.
-export async function turnOnOffers(itemId: string): Promise<void> {
+export async function turnOnOffers(itemId: string, sku: string | null): Promise<void> {
   if (!/^\d+$/.test(itemId)) throw new Error(`Invalid eBay item ID "${itemId}"`);
-  await trading("ReviseFixedPriceItem", `<Item><ItemID>${itemId}</ItemID>${OFFERS_ON}</Item>`);
+  try {
+    await trading("ReviseFixedPriceItem", `<Item><ItemID>${itemId}</ItemID>${OFFERS_ON}</Item>`);
+  } catch (e) {
+    if (!sku || !/inventory-based listing/i.test((e as Error).message)) throw e;
+    await turnOnInventoryOffers(itemId, sku);
+  }
+}
+
+async function inventoryApi(method: string, path: string, body?: unknown): Promise<any> {
+  const res = await fetch(`${API_HOST}/sell/inventory/v1/${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${await accessToken()}`, "Content-Type": "application/json", "Content-Language": "en-US", "Accept-Language": "en-US" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`eBay Inventory API ${method} failed: ${mediaError(text) ?? res.status}`);
+  return parseJson(text);
+}
+
+// Listings made by a tool that uses eBay's Inventory API can only be changed
+// there. An update replaces the whole offer, so everything read is sent back.
+async function turnOnInventoryOffers(itemId: string, sku: string): Promise<void> {
+  const { offers = [] } = await inventoryApi("GET", `offer?sku=${encodeURIComponent(sku)}`);
+  const found = offers.find((o: any) => o.listing?.listingId === itemId);
+  if (!found) throw new Error("eBay has no Inventory API record of this listing under its SKU");
+  const { offerId, sku: _sku, marketplaceId: _m, format: _f, listing: _l, status: _s, ...offer } = found;
+  const policies = offer.listingPolicies ?? {};
+  if (policies.bestOfferTerms?.bestOfferEnabled) return;
+  await inventoryApi("PUT", `offer/${encodeURIComponent(offerId)}`, {
+    ...offer,
+    listingPolicies: { ...policies, bestOfferTerms: { ...policies.bestOfferTerms, bestOfferEnabled: true } },
+  });
 }
 
 // Every active listing, with or without a Custom label.
