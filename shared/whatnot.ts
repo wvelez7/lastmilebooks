@@ -11,6 +11,9 @@ export const whatnotSettingsSchema = z.object({
 export type WhatnotSettings = z.infer<typeof whatnotSettingsSchema>;
 export const DEFAULT_WHATNOT_SETTINGS: WhatnotSettings = { packageId: null, shop: true };
 
+// Whatnot only takes whole-dollar prices.
+export const wholeDollars = (price: number) => Math.max(1, Math.round(price));
+
 // A book that isn't on Whatnot yet.
 export interface WhatnotCandidate {
   side: BulkSideName; // the listing it's copied from
