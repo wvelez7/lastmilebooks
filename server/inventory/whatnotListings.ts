@@ -10,7 +10,7 @@ import type { BookCondition } from "@shared/listing";
 import { toIsbn13 } from "@shared/profit";
 import { normalizeCondition } from "@shared/repricer";
 import { cleanNoteForEbay } from "@shared/selling";
-import { DEFAULT_WHATNOT_SETTINGS, whatnotSettingsSchema } from "@shared/whatnot";
+import { DEFAULT_WHATNOT_SETTINGS, wholeDollars, whatnotSettingsSchema } from "@shared/whatnot";
 import type { WhatnotCandidate, WhatnotOverview, WhatnotSettings } from "@shared/whatnot";
 import { db } from "../storage";
 import * as amazon from "./amazon";
@@ -223,7 +223,8 @@ async function readBook(side: BulkSideName, id: string): Promise<Book> {
 
 const busy = new Set<string>();
 
-export async function listOnWhatnot(side: BulkSideName, id: string, price: number, by: string): Promise<void> {
+export async function listOnWhatnot(side: BulkSideName, id: string, asked: number, by: string): Promise<void> {
+  const price = wholeDollars(asked);
   if (!whatnot.whatnotConfigured()) throw new Error("Whatnot isn't connected (WHATNOT_API_TOKEN)");
   const { packageId } = getSettings();
   if (!packageId) throw new Error("Pick a package size first");
@@ -256,7 +257,7 @@ export async function listOnWhatnot(side: BulkSideName, id: string, price: numbe
       inventoryStore.log("error", `Whatnot listing failed: ${(e as Error).message}`, book.sku);
       throw e;
     }
-    inventoryStore.log("info", `Cross-listed to Whatnot at $${price.toFixed(2)} by ${by}`, book.sku);
+    inventoryStore.log("info", `Cross-listed to Whatnot at $${price} by ${by}`, book.sku);
     try {
       await finish(row);
     } catch (e) {
@@ -375,10 +376,12 @@ export async function takeOff(productId: string, by: string): Promise<void> {
   inventoryStore.log("info", `Taken off Whatnot by ${by}`, row.sku);
 }
 
-export async function changePrice(productId: string, price: number): Promise<void> {
+export async function changePrice(productId: string, asked: number): Promise<number> {
+  const price = wholeDollars(asked);
   const row = mustGet(productId);
   if (row.variantId) await whatnot.setVariantDetails(productId, row.variantId, { price });
   patchRow(productId, { price });
+  return price;
 }
 
 export async function retry(productId: string): Promise<void> {

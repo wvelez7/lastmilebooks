@@ -164,8 +164,7 @@ export function registerInventoryRoutes(app: Express) {
     const parsed = priceInputSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Enter a price from $0.99 to $10,000" });
     try {
-      await whatnotListings.changePrice(String(req.params.productId), parsed.data.price);
-      res.json({ price: parsed.data.price });
+      res.json({ price: await whatnotListings.changePrice(String(req.params.productId), parsed.data.price) });
     } catch (e) {
       res.status(400).json({ error: (e as Error).message });
     }

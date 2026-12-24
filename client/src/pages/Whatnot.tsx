@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { BulkItem, BulkJob } from "@shared/bulk";
+import { wholeDollars } from "@shared/whatnot";
 import type { WhatnotCandidate, WhatnotListing, WhatnotOverview, WhatnotSettings } from "@shared/whatnot";
 import { AdminPageFrame, Check, Choice, Empty, NumberBox, TextField } from "@/components/AdminUi";
 import { JobStatus, SEEN_KEY, SelectBox, SelectRow, useSelection } from "@/components/BulkActions";
@@ -14,7 +15,6 @@ import { adminApi, money, useAction } from "@/lib/admin";
 
 const PAGE_SIZE = 50;
 const keyOf = (c: WhatnotCandidate) => `${c.side}:${c.id}`;
-const cents = (n: number) => Math.round(n * 100) / 100;
 const books = (n: number) => `${n.toLocaleString()} ${n === 1 ? "book" : "books"}`;
 
 function showTime(iso: string | null): string {
@@ -44,9 +44,9 @@ function ListDialog({ chosen, showCount, onStart, onClose }: { chosen: WhatnotCa
   const items: BulkItem[] = chosen.map((c) => {
     const base = (from === "ebay" ? (c.ebayPrice ?? c.amazonPrice) : (c.amazonPrice ?? c.ebayPrice))!;
     const factor = change === "same" ? 1 : 1 + ((change === "raise" ? 1 : -1) * (percent ?? 0)) / 100;
-    return { side: c.side, id: c.id, title: c.title, from: base, to: own[keyOf(c)] ?? cents(base * factor) };
+    return { side: c.side, id: c.id, title: c.title, from: base, to: own[keyOf(c)] ?? wholeDollars(base * factor) };
   });
-  const bad = items.filter((i) => !(i.to >= 0.99 && i.to <= 10000)).length;
+  const bad = items.filter((i) => !(i.to >= 1 && i.to <= 10000)).length;
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -54,7 +54,7 @@ function ListDialog({ chosen, showCount, onStart, onClose }: { chosen: WhatnotCa
         <DialogHeader className="text-left">
           <DialogTitle>List {books(chosen.length)} on Whatnot</DialogTitle>
           <DialogDescription>
-            Buy It Now, using each book's photos, condition and quantity.{" "}
+            Buy It Now, using each book's photos, condition and quantity. Whatnot prices are in whole dollars.{" "}
             {showCount ? `They go in your ${showCount === 1 ? "open show" : `${showCount} open shows`} and every show you schedule later.` : "They go in every show you schedule."}
           </DialogDescription>
         </DialogHeader>
@@ -80,13 +80,13 @@ function ListDialog({ chosen, showCount, onStart, onClose }: { chosen: WhatnotCa
                   aria-label={`Whatnot price for ${i.title}`}
                   className="h-9 w-24 tabular-nums"
                   value={i.to}
-                  onSave={(v) => v !== null && setOwn({ ...own, [keyOf(chosen[n])]: cents(v) })}
+                  onSave={(v) => v !== null && setOwn({ ...own, [keyOf(chosen[n])]: wholeDollars(v) })}
                 />
               </span>
             </li>
           ))}
         </ul>
-        {bad > 0 && <p className="text-sm text-destructive">{books(bad)} priced outside $0.99 to $10,000.</p>}
+        {bad > 0 && <p className="text-sm text-destructive">{books(bad)} priced outside $1 to $10,000.</p>}
         <div className="flex flex-wrap gap-2">
           <Button
             className="min-h-11"
@@ -127,7 +127,7 @@ function ListedRow({ listing: l, showCount, reload }: { listing: WhatnotListing;
             className="h-9 w-24 tabular-nums"
             value={l.price}
             disabled={busy}
-            onSave={(price) => void run(async () => { await adminApi("PUT", `${url}/price`, { price }); }, "Price changed on Whatnot").then(reload)}
+            onSave={(price) => price !== null && void run(async () => { await adminApi("PUT", `${url}/price`, { price: wholeDollars(price) }); }, "Price changed on Whatnot").then(reload)}
           />
         </div>
       )}

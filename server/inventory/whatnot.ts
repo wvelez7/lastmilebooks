@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { wholeDollars } from "@shared/whatnot";
 
 // Whatnot Seller API (REST v2): https://developers.whatnot.com
 // Uses a personal access token from whatnot.com/dashboard/developer with
@@ -268,7 +269,7 @@ export async function setVariantDetails(productId: string, variantId: string, de
     variants: [
       {
         id: variantId,
-        price: { amount: details.price.toFixed(2), currency: "USD" },
+        price: { amount: String(wholeDollars(details.price)), currency: "USD" },
         ...(details.sku ? { sku: details.sku } : {}),
       },
     ],
