@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { AmazonSide, CrosslistPreview, EbaySide, InventoryListing, InventoryListingsResponse, MatchResult } from "@shared/inventoryMarket";
-import { matchMin, matchPrice } from "@shared/inventoryMarket";
+import { atMin, matchMin, matchPrice } from "@shared/inventoryMarket";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +16,7 @@ import type { BulkBook } from "@shared/bulk";
 
 type Api = (method: string, url: string, body?: unknown) => Promise<any>;
 
-type Show = "all" | "both" | "ebay" | "amazon" | "above" | "twice";
+type Show = "all" | "both" | "ebay" | "amazon" | "above" | "atMin" | "twice";
 type SortKey = "newest" | "oldest" | "ebayHigh" | "ebayLow" | "amazonHigh" | "amazonLow" | "aboveLowest" | "title";
 
 const SORTS: { key: SortKey; label: string }[] = [
@@ -568,6 +568,7 @@ export default function InventoryListings({ api }: { api: Api }) {
       ebay: all.filter((l) => l.ebay && !l.amazon).length,
       amazon: all.filter((l) => l.amazon && !l.ebay).length,
       above: all.filter((l) => (gapOf(l) ?? 0) > 0.005).length,
+      atMin: all.filter(atMin).length,
       twice: all.filter((l) => l.sameBook > 0).length,
     }),
     [all],
@@ -580,6 +581,7 @@ export default function InventoryListings({ api }: { api: Api }) {
       if (show === "ebay" && !(l.ebay && !l.amazon)) return false;
       if (show === "amazon" && !(l.amazon && !l.ebay)) return false;
       if (show === "above" && !((gapOf(l) ?? 0) > 0.005)) return false;
+      if (show === "atMin" && !atMin(l)) return false;
       if (show === "twice" && l.sameBook === 0) return false;
       if (!q) return true;
       return [l.title, l.isbn, l.bookKey, l.ebay?.sku, l.ebay?.itemId, l.amazon?.sku, l.amazon?.asin]
@@ -711,6 +713,7 @@ export default function InventoryListings({ api }: { api: Api }) {
     { key: "ebay", label: "eBay only" },
     { key: "amazon", label: "Amazon only" },
     { key: "above", label: "Above the lowest price" },
+    { key: "atMin", label: "At minimum price" },
     { key: "twice", label: "Listed more than once" },
   ];
 
