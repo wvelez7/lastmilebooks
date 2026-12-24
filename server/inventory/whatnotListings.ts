@@ -151,6 +151,8 @@ export async function overview(): Promise<WhatnotOverview> {
       status: row.status as "draft" | "live" | "removing",
       stuck: row.status === "draft" && row.attempts >= MAX_ATTEMPTS,
       shows: mine.length,
+      offers: row.offers,
+      editUrl: row.editUrl ?? "https://www.whatnot.com/dashboard/inventory",
       error: item ? row.error : "Taken out of the sale sync, so a sale elsewhere won't take it off Whatnot",
     });
   }
@@ -245,13 +247,13 @@ export async function listOnWhatnot(side: BulkSideName, id: string, asked: numbe
     });
     let row: WhatnotListingRow;
     try {
-      const productId = await whatnot.createProduct({
+      const { id: productId, url: editUrl } = await whatnot.createProduct({
         sku: book.sku, title: book.title, description: book.description, packageId, images: book.images,
         // Whatnot calls Acceptable "Fair" and New "Brand New".
         condition: { new: "Brand New", like_new: "Like New", very_good: "Very Good", good: "Good", acceptable: "Fair" }[book.condition],
       });
       row = db.insert(whatnotListings)
-        .values({ productId, sku: book.sku, title: book.title, price, imageUrl: book.images[0], createdAt: new Date().toISOString() })
+        .values({ productId, editUrl, sku: book.sku, title: book.title, price, imageUrl: book.images[0], createdAt: new Date().toISOString() })
         .returning().get();
     } catch (e) {
       inventoryStore.log("error", `Whatnot listing failed: ${(e as Error).message}`, book.sku);
@@ -382,6 +384,13 @@ export async function changePrice(productId: string, asked: number): Promise<num
   if (row.variantId) await whatnot.setVariantDetails(productId, row.variantId, { price });
   patchRow(productId, { price });
   return price;
+}
+
+// Whatnot's API has no Accept Offers setting, so it's switched on there by hand
+// and ticked off here.
+export function markOffersOn(productId: string): void {
+  mustGet(productId);
+  patchRow(productId, { offers: true });
 }
 
 export async function retry(productId: string): Promise<void> {

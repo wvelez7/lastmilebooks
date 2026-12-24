@@ -179,6 +179,15 @@ export function registerInventoryRoutes(app: Express) {
     }
   });
 
+  app.post("/api/inventory/whatnot/listings/:productId/offers-on", requireAdmin, (req, res) => {
+    try {
+      whatnotListings.markOffersOn(String(req.params.productId));
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
   app.delete("/api/inventory/whatnot/listings/:productId", requireAdmin, async (req, res) => {
     try {
       await whatnotListings.takeOff(String(req.params.productId), req.actor!.name);

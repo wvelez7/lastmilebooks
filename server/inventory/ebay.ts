@@ -262,6 +262,14 @@ export async function setListingPrice(itemId: string, price: number): Promise<vo
   );
 }
 
+const OFFERS_ON = "<BestOfferDetails><BestOfferEnabled>true</BestOfferEnabled></BestOfferDetails>";
+
+// Lets buyers send offers on a listing that's already up.
+export async function turnOnOffers(itemId: string): Promise<void> {
+  if (!/^\d+$/.test(itemId)) throw new Error(`Invalid eBay item ID "${itemId}"`);
+  await trading("ReviseFixedPriceItem", `<Item><ItemID>${itemId}</ItemID>${OFFERS_ON}</Item>`);
+}
+
 // Every active listing, with or without a Custom label.
 export async function listActiveListings(): Promise<EbayActiveListing[]> {
   const out: EbayActiveListing[] = [];
@@ -477,7 +485,7 @@ export async function createListing(listing: NewListing): Promise<{ itemId: stri
       `</ProductListingDetails>` +
       `<Country>US</Country><Currency>USD</Currency>` +
       `<PostalCode>${escapeXml(process.env.EBAY_POSTAL_CODE!)}</PostalCode>` +
-      `<ListingType>FixedPriceItem</ListingType><ListingDuration>GTC</ListingDuration>` +
+      `<ListingType>FixedPriceItem</ListingType><ListingDuration>GTC</ListingDuration>${OFFERS_ON}` +
       `<SellerProfiles>` +
       `<SellerShippingProfile><ShippingProfileID>${policies.SHIPPING.id}</ShippingProfileID></SellerShippingProfile>` +
       `<SellerReturnProfile><ReturnProfileID>${policies.RETURN_POLICY.id}</ReturnProfileID></SellerReturnProfile>` +

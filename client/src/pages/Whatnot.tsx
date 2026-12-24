@@ -115,6 +115,14 @@ function ListedRow({ listing: l, showCount, reload }: { listing: WhatnotListing;
         <div className="font-medium">{l.title}</div>
         <div className="text-xs text-muted-foreground">{l.sku} · {l.quantity} left</div>
         {l.error && <div className={`text-xs [overflow-wrap:anywhere] ${l.stuck || l.status === "live" ? "text-destructive" : "text-muted-foreground"}`}>{l.error}</div>}
+        {!l.offers && l.status === "live" && (
+          <div className="flex flex-wrap items-center gap-x-3 text-xs text-amber-700">
+            <a className="inline-flex min-h-11 items-center underline" href={l.editUrl} target="_blank" rel="noreferrer">Turn on Accept Offers in Whatnot</a>
+            <button type="button" className="min-h-11 underline" disabled={busy} onClick={() => void run(async () => { await adminApi("POST", `${url}/offers-on`); }, "Marked as taking offers").then(reload)}>
+              It's on
+            </button>
+          </div>
+        )}
       </div>
       <Badge variant={l.stuck ? "destructive" : l.status === "live" ? "default" : "secondary"}>
         {l.status === "removing" ? "Coming off" : l.stuck ? "Not on sale" : l.status === "draft" ? "Being put on sale" : showCount ? `In ${l.shows} of ${showCount} ${showCount === 1 ? "show" : "shows"}` : "Waiting for a show"}
@@ -213,6 +221,7 @@ export default function Whatnot() {
   const problems = data.candidates.length - ready.length;
   const listed = data.listings.filter(matches);
   const { settings } = data;
+  const noOffers = data.listings.filter((l) => !l.offers && l.status === "live").length;
   const packageGone = settings.packageId !== null && !data.packages.some((p) => p.id === settings.packageId);
   const canList = data.configured && !data.problem && settings.packageId !== null && !packageGone;
   const save = (patch: Partial<WhatnotSettings>) =>
@@ -227,6 +236,11 @@ export default function Whatnot() {
         </Notice>
       )}
       {data.problem && <Notice>{data.problem}</Notice>}
+      {noOffers > 0 && (
+        <Notice>
+          {books(noOffers)} on Whatnot may not take offers yet. Whatnot doesn't let apps switch that on, so open each one from On Whatnot below and turn on Accept Offers.
+        </Notice>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
