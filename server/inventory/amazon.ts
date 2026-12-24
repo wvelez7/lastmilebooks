@@ -303,9 +303,8 @@ interface CatalogImage {
   width?: number;
 }
 
-// The book's largest Amazon cover photo, as a data URL. Many book covers are
-// under eBay's minimum, so those are enlarged. Throws saying why there's none.
-export async function coverPhoto(asin: string | null, isbn13: string): Promise<string> {
+// The address of the book's largest Amazon cover photo.
+export async function coverPhotoUrl(asin: string | null, isbn13: string): Promise<string> {
   let images: CatalogImage[];
   if (asin) {
     const qs = new URLSearchParams({ marketplaceIds: marketplaceId(), includedData: "images" });
@@ -318,7 +317,13 @@ export async function coverPhoto(asin: string | null, isbn13: string): Promise<s
   const front = images.filter((i) => i.variant === "MAIN");
   const best = (front.length ? front : images).filter((i) => i.link).sort((a, b) => longSide(b) - longSide(a))[0];
   if (!best) throw new Error("Amazon has no photo of it");
-  const res = await fetch(best.link!, { signal: AbortSignal.timeout(20_000) });
+  return best.link!;
+}
+
+// The book's largest Amazon cover photo, as a data URL. Many book covers are
+// under eBay's minimum, so those are enlarged. Throws saying why there's none.
+export async function coverPhoto(asin: string | null, isbn13: string): Promise<string> {
+  const res = await fetch(await coverPhotoUrl(asin, isbn13), { signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`Amazon's photo didn't download (${res.status})`);
   const photo = sharp(Buffer.from(await res.arrayBuffer()));
   const { width = 0, height = 0 } = await photo.metadata();

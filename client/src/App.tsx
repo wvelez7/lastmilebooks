@@ -21,6 +21,7 @@ import Goodwill from "@/pages/Goodwill";
 
 // Loaded only when opened, so the public site stays light.
 const Scout = lazy(() => import("@/pages/Scout"));
+const Whatnot = lazy(() => import("@/pages/Whatnot"));
 const Orders = lazy(() => import("@/pages/Orders"));
 const Fba = lazy(() => import("@/pages/Fba"));
 const Money = lazy(() => import("@/pages/Money"));
@@ -34,6 +35,7 @@ function AdminRouter() {
           <Route path="/admin" component={Dashboard} />
           <Route path="/scout" component={Scout} />
           <Route path="/inventory" component={Inventory} />
+          <Route path="/whatnot" component={Whatnot} />
           <Route path="/scan" component={Scan} />
           <Route path="/orders" component={Orders} />
           <Route path="/fba/:id?" component={Fba} />

@@ -22,6 +22,8 @@ import * as batches from "./batches";
 import { BatchError } from "./batches";
 import * as supplies from "./supplies";
 import * as whatnot from "./whatnot";
+import * as whatnotListings from "./whatnotListings";
+import { whatnotSettingsSchema } from "@shared/whatnot";
 import * as ebay from "./ebay";
 import * as amazon from "./amazon";
 import * as amazonReturns from "./amazonReturns";
@@ -134,7 +136,7 @@ export function registerInventoryRoutes(app: Express) {
     res.json({ job: stopBulk() });
   });
 
-  for (const kind of ["list", "price", "min"] as const) {
+  for (const kind of ["list", "price", "min", "whatnot"] as const) {
     app.post(`/api/inventory/bulk/${kind}`, requireAdmin, (req, res) => {
       const parsed = bulkInputSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Pick up to 5,000 books, with prices from $0.99 to $10,000" });
@@ -145,6 +147,47 @@ export function registerInventoryRoutes(app: Express) {
       }
     });
   }
+
+  // Books on Whatnot and the shows they're in (/#/whatnot).
+  app.get("/api/inventory/whatnot", requireAdmin, async (_req, res) => {
+    res.json(await whatnotListings.overview());
+  });
+
+  app.put("/api/inventory/whatnot/settings", requireAdmin, async (req, res) => {
+    const parsed = whatnotSettingsSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Pick a package size" });
+    whatnotListings.saveSettings(parsed.data);
+    res.json({ settings: parsed.data });
+  });
+
+  app.put("/api/inventory/whatnot/listings/:productId/price", requireAdmin, async (req, res) => {
+    const parsed = priceInputSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Enter a price from $0.99 to $10,000" });
+    try {
+      await whatnotListings.changePrice(String(req.params.productId), parsed.data.price);
+      res.json({ price: parsed.data.price });
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/inventory/whatnot/listings/:productId/retry", requireAdmin, async (req, res) => {
+    try {
+      await whatnotListings.retry(String(req.params.productId));
+      res.status(204).end();
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
+  app.delete("/api/inventory/whatnot/listings/:productId", requireAdmin, async (req, res) => {
+    try {
+      await whatnotListings.takeOff(String(req.params.productId), req.actor!.name);
+      res.status(204).end();
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
 
   // Add or edit a book, then push its quantity everywhere it's listed.
   app.post("/api/inventory/items", requireAdmin, async (req, res) => {

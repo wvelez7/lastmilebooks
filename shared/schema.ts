@@ -129,6 +129,25 @@ export const inventoryItems = sqliteTable("inventory_items", {
     .$defaultFn(() => new Date().toISOString()),
 });
 
+// Books put on Whatnot from /#/whatnot. How many are left, and which listings
+// come down together, is on the inventory_items row with the same variant.
+export const whatnotListings = sqliteTable("whatnot_listings", {
+  productId: text("product_id").primaryKey(),
+  variantId: text("variant_id"), // null until Whatnot has made it
+  sku: text("sku").notNull(),
+  title: text("title").notNull(),
+  price: real("price").notNull(),
+  imageUrl: text("image_url"),
+  // "draft": not on sale yet, still being published. "removing": can't be
+  // bought any more (0 left), but Whatnot wouldn't delete it yet.
+  status: text("status").notNull().default("draft"), // "draft" | "live" | "removing"
+  shows: text("shows").notNull().default("[]"), // ids of the shows it was added to
+  attempts: integer("attempts").notNull().default(0),
+  error: text("error"),
+  createdAt: text("created_at").notNull(),
+});
+export type WhatnotListingRow = typeof whatnotListings.$inferSelect;
+
 // Every sale we have already acted on, so a sale is never applied twice
 // (webhook retries, overlapping polls).
 export const processedSales = sqliteTable("processed_sales", {

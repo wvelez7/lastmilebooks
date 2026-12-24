@@ -2,14 +2,41 @@ import crypto from "node:crypto";
 
 // Whatnot Seller API (REST v2): https://developers.whatnot.com
 // Uses a personal access token from whatnot.com/dashboard/developer with
-// read:orders, read:inventory and write:inventory.
-const BASE = "https://api.whatnot.com/seller-api/rest/v2";
+// read:orders, write:inventory, write:merchandising and read:shows (write
+// access includes read).
+const BASE = process.env.WHATNOT_API_BASE || "https://api.whatnot.com/seller-api/rest/v2";
 
 export function whatnotConfigured(): boolean {
   return Boolean(process.env.WHATNOT_API_TOKEN);
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export class WhatnotError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+// Errors are problem+json. What's wrong is in detail, or per field in errors.
+function errorMessage(method: string, path: string, status: number, text: string): string {
+  let body: any = null;
+  try {
+    body = JSON.parse(text);
+  } catch {}
+  const scopes = body?.required_scopes;
+  if (status === 403 && Array.isArray(scopes)) {
+    return `Your Whatnot token needs more permissions: ${scopes.join(", ")}. Add them at whatnot.com/dashboard/developer`;
+  }
+  if (status === 401) return "Whatnot didn't accept the token. It may have expired: make a new one at whatnot.com/dashboard/developer";
+  const parts: string[] = [];
+  if (typeof body?.detail === "string") parts.push(body.detail);
+  for (const e of [body?.detail, body?.errors].filter(Array.isArray).flat()) {
+    const what = typeof e === "string" ? e : (e?.message ?? e?.msg ?? e?.detail);
+    if (typeof what === "string") parts.push(what);
+  }
+  return parts.length ? `Whatnot: ${parts.join("; ").slice(0, 300)}` : `Whatnot ${method} ${path} failed: ${status} ${text.slice(0, 300)}`;
+}
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = process.env.WHATNOT_API_TOKEN;
@@ -33,8 +60,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     }
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`Whatnot ${method} ${path} failed: ${res.status} ${text.slice(0, 300)}`);
+      throw new WhatnotError(errorMessage(method, path, res.status, text), res.status);
     }
+    if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   }
 }
@@ -156,6 +184,128 @@ export async function listListings(): Promise<WhatnotListing[]> {
     cursor = page.next_cursor;
   } while (cursor);
   return out;
+}
+
+// ---- Listing books and adding them to shows (/#/whatnot) ----------------------
+
+async function listAll<T>(path: string, params: Record<string, string> = {}): Promise<T[]> {
+  const out: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const qs = new URLSearchParams({ limit: "50", ...params });
+    if (cursor) qs.set("cursor", cursor);
+    const page: Page<T> = await request("GET", `${path}?${qs}`);
+    out.push(...page.data);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return out;
+}
+
+const product = (id: string) => `/products/${encodeURIComponent(id)}`;
+const merchandising = (id: string) => `/merchandising/products/${encodeURIComponent(id)}`;
+
+export interface WhatnotShow {
+  id: string;
+  title: string;
+  status: string;
+  startsAt: string | null;
+  url: string | null;
+}
+
+// Shows you can still sell in: scheduled ones and any that's live now.
+export async function listOpenShows(): Promise<WhatnotShow[]> {
+  const shows: WhatnotShow[] = [];
+  for (const status of ["live", "scheduled"]) {
+    const page = await listAll<{ id: string; title: string; status: string; url: string; scheduled_start_at: string | null }>("/shows", { status });
+    shows.push(...page.map((s) => ({ id: s.id, title: s.title || "Untitled show", status: s.status, startsAt: s.scheduled_start_at, url: s.url })));
+  }
+  return shows;
+}
+
+export interface PackageSize {
+  id: string;
+  name: string;
+}
+
+export async function listPackageSizes(): Promise<PackageSize[]> {
+  const rows = await listAll<{ id: string; name: string | null; active: boolean | null }>("/shipping/dimension_profiles");
+  return rows.filter((r) => r.active !== false).map((r) => ({ id: r.id, name: r.name || `Package ${r.id}` }));
+}
+
+export const MAX_TITLE = 850;
+export const MAX_IMAGES = 12;
+const NEW_AND_USED_BOOKS = "1081"; // github.com/Whatnot-Inc/product-taxonomy
+const CONDITION = "415";
+
+export async function createProduct(p: {
+  sku: string;
+  title: string;
+  description: string;
+  condition: string;
+  packageId: string;
+  images: string[];
+}): Promise<string> {
+  const res = await request<{ id: string }>("POST", "/products", {
+    title: p.title.slice(0, MAX_TITLE),
+    description: p.description,
+    external_id: p.sku,
+    category: { id: NEW_AND_USED_BOOKS },
+    attributes: [{ id: CONDITION, value: p.condition }],
+    dimension_profile: { id: p.packageId },
+    media: p.images.slice(0, MAX_IMAGES).map((url) => ({ url })),
+  });
+  return res.id;
+}
+
+export async function onlyVariant(productId: string): Promise<string> {
+  const page = await request<Page<WhatnotVariant>>("GET", `${product(productId)}/variants?limit=2`);
+  if (page.data.length !== 1) throw new Error(`Whatnot made ${page.data.length} variants of the book instead of 1`);
+  return page.data[0].id;
+}
+
+export async function setVariantDetails(productId: string, variantId: string, details: { price: number; sku?: string }): Promise<void> {
+  await request("PATCH", `${product(productId)}/variants`, {
+    variants: [
+      {
+        id: variantId,
+        price: { amount: details.price.toFixed(2), currency: "USD" },
+        ...(details.sku ? { sku: details.sku } : {}),
+      },
+    ],
+  });
+}
+
+export const SHOWS_PER_CALL = 25;
+
+// Puts it on sale at its price, and in these shows. The first call publishes
+// the draft. A product not kept for live is also in the profile shop.
+export async function publish(productId: string, showIds: string[], liveOnly: boolean): Promise<void> {
+  await request("POST", merchandising(productId), {
+    transaction_type: "buy_it_now",
+    reserve_for_live: liveOnly,
+    ...(showIds.length ? { shows: { strategy: "ADD", show_ids: showIds } } : {}),
+  });
+}
+
+export async function addToShows(productId: string, showIds: string[]): Promise<void> {
+  await request("POST", merchandising(productId), { shows: { strategy: "ADD", show_ids: showIds } });
+}
+
+export async function removeFromAllShows(productId: string): Promise<void> {
+  await request("POST", merchandising(productId), { shows: { strategy: "REPLACE", show_ids: [] } });
+}
+
+export async function setLiveOnly(productId: string, liveOnly: boolean): Promise<void> {
+  await request("POST", merchandising(productId), { reserve_for_live: liveOnly });
+}
+
+// Already gone counts as deleted.
+export async function deleteProduct(productId: string): Promise<void> {
+  try {
+    await request("DELETE", product(productId));
+  } catch (e) {
+    if (!(e instanceof WhatnotError && e.status === 404)) throw e;
+  }
 }
 
 // CSV-imported products have no variants in the API, so they can't be matched by

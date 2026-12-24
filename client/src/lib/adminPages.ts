@@ -1,5 +1,5 @@
 import {
-  BadgeDollarSign, Boxes, LayoutDashboard, Package, PackageCheck, RefreshCcw, ScanBarcode, Search, Settings, ShoppingBag, ShoppingCart, Tag, Tags, Truck,
+  BadgeDollarSign, Boxes, LayoutDashboard, Package, PackageCheck, Radio, RefreshCcw, ScanBarcode, Search, Settings, ShoppingBag, ShoppingCart, Tag, Tags, Truck,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Me, Permission } from "@shared/selling";
@@ -16,6 +16,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/scout", label: "Scout", icon: Search, needs: ["scan"] },
   { href: "/scan", label: "Scanner", icon: ScanBarcode, needs: ["list"] },
   { href: "/inventory", label: "Inventory", icon: Boxes, needs: ["inventory"] },
+  { href: "/whatnot", label: "Whatnot", icon: Radio, needs: ["inventory"] },
   { href: "/orders", label: "Orders", icon: ShoppingCart, needs: ["orders"] },
   { href: "/fba", label: "FBA", icon: Truck, needs: ["shipments"] },
   { href: "/profit", label: "Profit", icon: BadgeDollarSign, needs: ["money"] },

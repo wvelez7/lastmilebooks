@@ -1,4 +1,4 @@
-// Bulk actions on ticked books: lists them on eBay, or changes their prices or
+// Bulk actions on ticked books: lists them on eBay or Whatnot, or changes their prices or
 // minimums, one at a time. Runs on the server so it carries on when the phone
 // locks or the page is closed. One job at a time.
 import crypto from "node:crypto";
@@ -13,6 +13,7 @@ import { crosslistToEbay } from "./crosslist";
 import * as ebayRepricer from "./ebayRepricer";
 import * as repricer from "./repricer";
 import { inventoryStore } from "./store";
+import { listOnWhatnot } from "./whatnotListings";
 
 const JOB_KEY = "bulk_job"; // so a restart can say how far it got
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -69,7 +70,7 @@ async function run(j: BulkJob, items: BulkItem[], by: string): Promise<void> {
   } finally {
     j.running = false;
     save();
-    const what = { list: "eBay listings", price: "price changes", min: "lowered minimums" }[j.kind];
+    const what = { list: "eBay listings", price: "price changes", min: "lowered minimums", whatnot: "Whatnot listings" }[j.kind];
     inventoryStore.log(
       j.failures.length ? "warn" : "info",
       `Bulk ${what} by ${by}: ${j.done - j.failures.length} of ${j.total} done${j.failures.length ? `, ${j.failures.length} failed` : ""}${j.stopped ? ", stopped early" : ""}`,
@@ -92,6 +93,10 @@ async function withRetry(fn: () => Promise<void>): Promise<void> {
 async function apply(kind: BulkKind, item: BulkItem, by: string): Promise<void> {
   if (kind === "list") {
     await crosslistToEbay(item.id, item.to, by);
+    return;
+  }
+  if (kind === "whatnot") {
+    await listOnWhatnot(item.side, item.id, item.to, by);
     return;
   }
   const price = currentPrice(item);
