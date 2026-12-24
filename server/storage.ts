@@ -48,6 +48,20 @@ sqlite.exec(`
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS whatnot_listings (
+    product_id TEXT PRIMARY KEY,
+    variant_id TEXT,
+    sku TEXT NOT NULL,
+    title TEXT NOT NULL,
+    price REAL NOT NULL,
+    image_url TEXT,
+    status TEXT NOT NULL DEFAULT 'draft',
+    shows TEXT NOT NULL DEFAULT '[]',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    created_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS processed_sales (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sale_key TEXT NOT NULL UNIQUE,

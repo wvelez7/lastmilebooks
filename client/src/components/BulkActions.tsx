@@ -90,9 +90,10 @@ function Amount({ value, unit, onChange }: { value: string; unit: "%" | "$"; onC
   );
 }
 
-const TITLES: Record<BulkKind, string> = { list: "List on eBay", price: "Change listed prices", min: "Lower minimum prices" };
+type PlannedKind = Exclude<BulkKind, "whatnot">; // Whatnot has its own page and confirm step
+const TITLES: Record<PlannedKind, string> = { list: "List on eBay", price: "Change listed prices", min: "Lower minimum prices" };
 
-function ConfirmDialog({ kind, books, onStart, onClose }: { kind: BulkKind; books: BulkBook[]; onStart: (kind: BulkKind, items: unknown[]) => Promise<void>; onClose: () => void }) {
+function ConfirmDialog({ kind, books, onStart, onClose }: { kind: PlannedKind; books: BulkBook[]; onStart: (kind: PlannedKind, items: unknown[]) => Promise<void>; onClose: () => void }) {
   const present = (["ebay", "amazon"] as BulkSideName[]).filter((s) => books.some((b) => b[s]));
   const [where, setWhere] = useState<"all" | BulkSideName>("all");
   const [direction, setDirection] = useState<"lower" | "raise">("lower");
@@ -215,13 +216,13 @@ function ConfirmDialog({ kind, books, onStart, onClose }: { kind: BulkKind; book
   );
 }
 
-const SEEN_KEY = "lmb-bulk-seen"; // the last finished job closed on this device
+export const SEEN_KEY = "lmb-bulk-seen"; // the last finished job closed on this device
 
-function JobStatus({ job, onStop, onClose }: { job: BulkJob; onStop: () => void; onClose: () => void }) {
+export function JobStatus({ job, onStop, onClose }: { job: BulkJob; onStop: () => void; onClose: () => void }) {
   const ok = job.done - job.failures.length;
-  const what = { list: "listed on eBay", price: `price${ok === 1 ? "" : "s"} changed`, min: `minimum${ok === 1 ? "" : "s"} lowered` }[job.kind];
+  const what = { list: "listed on eBay", price: `price${ok === 1 ? "" : "s"} changed`, min: `minimum${ok === 1 ? "" : "s"} lowered`, whatnot: "listed on Whatnot" }[job.kind];
   if (job.running) {
-    const doing = { list: "Listing on eBay", price: "Changing prices", min: "Lowering minimums" }[job.kind];
+    const doing = { list: "Listing on eBay", price: "Changing prices", min: "Lowering minimums", whatnot: "Listing on Whatnot" }[job.kind];
     return (
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1" role="status">
@@ -286,7 +287,7 @@ export default function BulkActions({
   const { toast } = useToast();
   const [job, setJob] = useState<BulkJob | null>(null);
   const [seen, setSeen] = useState(() => localStorage.getItem(SEEN_KEY));
-  const [open, setOpen] = useState<{ kind: BulkKind; books: BulkBook[] } | null>(null);
+  const [open, setOpen] = useState<{ kind: PlannedKind; books: BulkBook[] } | null>(null);
   const running = job?.running ?? false;
 
   const check = useCallback(async () => {
@@ -332,7 +333,7 @@ export default function BulkActions({
   const showJob = job && (running || job.id !== seen);
   if (!showJob && books.length === 0) return null;
   const listable = books.filter((b) => b.amazon && !b.ebay).length;
-  const action = (kind: BulkKind, text: string, disabled = false) => (
+  const action = (kind: PlannedKind, text: string, disabled = false) => (
     <Button size="sm" className="min-h-11" disabled={disabled || running} onClick={() => setOpen({ kind, books })}>
       {text}
     </Button>

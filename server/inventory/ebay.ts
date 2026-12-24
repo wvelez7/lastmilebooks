@@ -221,6 +221,14 @@ export async function setListingQuantity(itemId: string, quantity: number): Prom
   }
 }
 
+// How many are for sale right now, asked of eBay rather than our own list.
+export async function getLiveQuantity(itemId: string): Promise<number> {
+  if (!/^\d+$/.test(itemId)) throw new Error(`Invalid eBay item ID "${itemId}"`);
+  const xml = await trading("GetItem", `<ItemID>${itemId}</ItemID>`);
+  if (tag(xml, "ListingStatus") !== "Active") return 0;
+  return Math.max(0, Number(tag(xml, "Quantity") ?? 0) - Number(tag(xml, "QuantitySold") ?? 0));
+}
+
 export interface EbayListing {
   itemId: string;
   sku: string;

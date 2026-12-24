@@ -4,7 +4,7 @@ import { z } from "zod";
 // works out every new price first and shows it, so what gets sent is exactly
 // what was confirmed. The server then works through the list by itself.
 
-export type BulkKind = "list" | "price" | "min";
+export type BulkKind = "list" | "price" | "min" | "whatnot";
 export type BulkSideName = "ebay" | "amazon";
 export const SIDE_NAMES: Record<BulkSideName, string> = { ebay: "eBay", amazon: "Amazon" };
 
@@ -30,7 +30,8 @@ export type BulkAction =
   | { kind: "price"; sides: BulkSideName[]; direction: "lower" | "raise"; unit: "%" | "$"; amount: number }
   | { kind: "min"; sides: BulkSideName[]; how: "match" | "%" | "$"; amount: number };
 
-// One change. For "list", id is the Amazon SKU and from is its Amazon price.
+// One change. For "list", id is the Amazon SKU and from is its Amazon price. For
+// "whatnot", side and id say which listing the book is copied from.
 export const bulkItemSchema = z.object({
   side: z.enum(["ebay", "amazon"]),
   id: z.string().min(1),

@@ -7,6 +7,7 @@ import * as amazon from "./amazon";
 import * as abebooks from "./abebooks";
 import { fulfilFromFbaIfWanted } from "./orders";
 import { useSuppliesForOrder } from "./supplies";
+import { takeDown } from "./whatnotListings";
 import { linkCrossListed, noteQuantity, possibleCopies } from "./links";
 import { sendTeamAlert } from "../email";
 
@@ -40,6 +41,7 @@ function listingId(item: InventoryItem, platform: Platform): string | null {
 
 async function setPlatformQuantity(platform: Platform, id: string, quantity: number): Promise<string> {
   if (platform === "whatnot") {
+    if (quantity === 0) return takeDown(id);
     await whatnot.setVariantQuantity(id, quantity);
     return "updated";
   }

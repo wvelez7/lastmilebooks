@@ -159,6 +159,56 @@ export function possibleCopies(soldOn: "amazon" | "ebay", listingId: string | nu
   return isbn ? onAmazon().filter((l) => l.isbn === isbn && !linked.has(l.id) && (!condition || !l.condition || l.condition === condition)) : [];
 }
 
+// Everything for sale on eBay and Amazon, grouped by which listings are linked,
+// for putting a book on Whatnot. "unsure" is an unlinked listing on the other
+// marketplace that may be the same copy: a sale there couldn't take this down.
+export interface LinkedCopy {
+  item: InventoryItem | undefined;
+  ebay: Listing | null;
+  amazon: Listing | null;
+  unsure: string | null;
+}
+
+export function linkedCopies(): LinkedCopy[] {
+  const items = inventoryStore.listItems();
+  const byEbay = new Map(items.filter((i) => i.ebayItemId).map((i) => [i.ebayItemId!, i]));
+  const byAmazon = new Map(items.filter((i) => i.amazonSku).map((i) => [i.amazonSku!, i]));
+  const ebay = onEbay();
+  const amazon = onAmazon();
+  const amazonById = new Map(amazon.map((l) => [l.id, l]));
+  const used = new Set<string>();
+  const copies: LinkedCopy[] = ebay.map((e) => {
+    const item = byEbay.get(e.id);
+    const a = (item?.amazonSku && amazonById.get(item.amazonSku)) || null;
+    if (a) used.add(a.id);
+    return { item, ebay: e, amazon: a, unsure: null };
+  });
+  for (const a of amazon) if (!used.has(a.id)) copies.push({ item: byAmazon.get(a.id), ebay: null, amazon: a, unsure: null });
+
+  const single = (side: "ebay" | "amazon", other: "ebay" | "amazon") => {
+    const out = new Map<string, Listing[]>();
+    for (const c of copies) {
+      const l = c[side];
+      if (l?.isbn && !c[other]) out.set(l.isbn, [...(out.get(l.isbn) ?? []), l]);
+    }
+    return out;
+  };
+  const loneEbay = single("ebay", "amazon");
+  const loneAmazon = single("amazon", "ebay");
+  const apart = unlinkedPairs();
+  for (const c of copies) {
+    if (c.ebay && c.amazon) continue;
+    const mine = (c.ebay ?? c.amazon)!;
+    const twin = ((c.ebay ? loneAmazon : loneEbay).get(mine.isbn ?? "") ?? []).find(
+      (l) =>
+        (!l.condition || !mine.condition || l.condition === mine.condition) &&
+        !apart.has(c.ebay ? pairKey(l.id, mine.id) : pairKey(mine.id, l.id)),
+    );
+    if (twin) c.unsure = `${c.ebay ? "Amazon SKU" : "eBay item"} ${twin.id}`;
+  }
+  return copies;
+}
+
 // Keeps the admin pages right between refreshes of the marketplaces' lists.
 export function noteQuantity(platform: "amazon" | "ebay", id: string, quantity: number): void {
   if (platform === "ebay") db.update(ebayListings).set({ quantity }).where(eq(ebayListings.itemId, id)).run();
