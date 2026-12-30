@@ -2,6 +2,7 @@
 // Veeqo keeps the order, the address and the payment; it also sends the tracking
 // number to the marketplace. Only the shipment, price and tracking are kept here.
 import crypto from "node:crypto";
+import { PDFDocument } from "pdf-lib";
 import type { LabelPackage, LabelRate, LabelSetup, OrderLabel } from "@shared/selling";
 import { sqlite } from "../storage";
 import { findOrder, OrderError } from "./orders";
@@ -212,18 +213,35 @@ export async function recheck(key: string): Promise<{ label: OrderLabel | null }
 // A phone prints a real page, not a download, and a page can't send the sign-in
 // header. So a signed-in person gets a link that works for ten minutes.
 const LINK_MS = 10 * 60_000;
-const links = new Map<string, { shipmentId: number; until: number }>();
+const links = new Map<string, { labels: { key: string; shipmentId: number }[]; until: number }>();
 
-export function labelLink(key: string): { url: string } {
-  const had = row(key);
-  if (!had) throw new OrderError("This order has no label yet");
+export function labelLink(keys: string[]): { url: string } {
+  const wanted = keys.map((key) => {
+    const had = row(key);
+    if (!had) throw new OrderError(`Order ${findOrder(key).order_id} has no label yet`);
+    return { key, shipmentId: had.shipment_id };
+  });
   links.forEach((l, t) => { if (l.until < Date.now()) links.delete(t); });
   const token = crypto.randomBytes(24).toString("base64url");
-  links.set(token, { shipmentId: had.shipment_id, until: Date.now() + LINK_MS });
+  links.set(token, { labels: wanted, until: Date.now() + LINK_MS });
   return { url: `/api/order-label.pdf?t=${token}` };
 }
 
+// Several labels become one file, in the order asked for. They're fetched one by
+// one, so a missing label is named rather than quietly left out.
 export async function linkedLabel(token: string): Promise<Buffer | null> {
   const link = links.get(token);
-  return link && link.until > Date.now() ? veeqo.labelPdf(link.shipmentId) : null;
+  if (!link || link.until <= Date.now()) return null;
+  if (link.labels.length === 1) return veeqo.labelPdf(link.labels[0].shipmentId);
+  const all = await PDFDocument.create();
+  for (const { key, shipmentId } of link.labels) {
+    try {
+      const one = await PDFDocument.load(await veeqo.labelPdf(shipmentId));
+      (await all.copyPages(one, one.getPageIndices())).forEach((p) => all.addPage(p));
+    } catch (e) {
+      const why = e instanceof veeqo.VeeqoError ? e.message : "The label file couldn't be read";
+      throw new veeqo.VeeqoError(`Nothing to print yet, because of the label for order ${findOrder(key).order_id}. ${why}. You can untick that order and print the rest.`, 200);
+    }
+  }
+  return Buffer.from(await all.save());
 }

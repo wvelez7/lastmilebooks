@@ -192,7 +192,11 @@ export function registerSellingRoutes(app: Express) {
     return labels.buyLabel(String(req.params.key), b.rateId, b.price, req.actor!.name);
   }));
   app.post("/api/orders/:key/label/recheck", requireAdmin, handle((req) => labels.recheck(String(req.params.key))));
-  app.post("/api/orders/:key/label/link", requireAdmin, handle((req) => labels.labelLink(String(req.params.key))));
+  app.post("/api/orders/:key/label/link", requireAdmin, handle((req) => labels.labelLink([String(req.params.key)])));
+  // One file with several labels. The path keeps it under the labels permission.
+  app.post("/api/orders/bulk/label-link", requireAdmin, handle((req) =>
+    labels.labelLink(z.array(z.string().min(1).max(200)).min(1, "Pick some orders").max(100, "Print up to 100 labels at a time").parse(req.body?.keys)),
+  ));
   // Opened by the browser itself, so the short-lived token stands in for the sign-in.
   app.get("/api/order-label.pdf", async (req, res, next) => {
     try {

@@ -5,7 +5,8 @@ import { AdminPageFrame, Choice, Empty, Stat, TextField } from "@/components/Adm
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { BuyLabel, ConnectVeeqo, PrintLabel } from "@/components/VeeqoLabel";
+import { BulkLabels } from "@/components/BulkLabels";
+import { BuyLabel, ConnectVeeqo, openLabels, PrintLabel } from "@/components/VeeqoLabel";
 import { adminApi, downloadCsv, money, shortDate, useAction, useAdmin } from "@/lib/admin";
 
 // Every order from every marketplace in one list.
@@ -24,13 +25,16 @@ const CARRIERS = ["USPS", "UPS", "FedEx", "DHL", "Other"];
 // A label bought here is as good as shipped, until the marketplace hears from Veeqo.
 const needsShipping = (o: MarketOrder) => o.status === "needs_action" && !o.label;
 
+const canLabel = (o: MarketOrder) => needsShipping(o) && !o.fba && !o.mcf;
+const canPrint = (o: MarketOrder) => o.status === "needs_action" && Boolean(o.label);
+
 function orderUrl(o: MarketOrder): string | null {
   if (o.platform === "amazon") return `https://sellercentral.amazon.com/orders-v3/order/${encodeURIComponent(o.orderId)}`;
   if (o.platform === "ebay") return `https://www.ebay.com/sh/ord/details?orderid=${encodeURIComponent(o.orderId)}`;
   return null;
 }
 
-function OrderRow({ order: o, veeqo, onDone }: { order: MarketOrder; veeqo: boolean; onDone: () => Promise<void> }) {
+function OrderRow({ order: o, veeqo, ticked, onTick, onDone }: { order: MarketOrder; veeqo: boolean; ticked: boolean; onTick: (on: boolean) => void; onDone: () => Promise<void> }) {
   const { busy, run } = useAction();
   const [open, setOpen] = useState(false);
   const [buying, setBuying] = useState(false);
@@ -38,13 +42,17 @@ function OrderRow({ order: o, veeqo, onDone }: { order: MarketOrder; veeqo: bool
   const [tracking, setTracking] = useState("");
   const url = orderUrl(o);
   const waiting = needsShipping(o) && !o.fba;
-  const canBuyLabel = waiting && !o.mcf && veeqo;
+  const canBuyLabel = canLabel(o) && veeqo;
   const canShipHere = waiting && !o.mcf && (o.platform === "ebay" || o.platform === "abebooks");
   const canHandOver = waiting && !o.mcf && o.platform === "ebay" && o.items.every((i) => i.fbaStock);
   return (
     <li className="space-y-2 py-3 text-sm">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1 basis-64">
+        <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
+          {veeqo && (canBuyLabel || canPrint(o)) && (
+            <input type="checkbox" className="mt-0.5 size-5 shrink-0" aria-label={`Select ${o.items[0]?.title ?? o.orderId}`} checked={ticked} onChange={(e) => onTick(e.target.checked)} />
+          )}
+          <div className="min-w-0 flex-1">
           {o.items.map((i, n) => (
             <div key={n}>
               <span className="font-medium">{i.quantity > 1 ? `${i.quantity} × ` : ""}{i.title}</span>
@@ -54,6 +62,7 @@ function OrderRow({ order: o, veeqo, onDone }: { order: MarketOrder; veeqo: bool
               </div>
             </div>
           ))}
+          </div>
         </div>
         <div className="text-xs text-muted-foreground">
           <div>{PLATFORMS[o.platform]}{o.fba ? ", FBA" : ""} · {shortDate(o.placedAt)}</div>
@@ -99,7 +108,7 @@ function OrderRow({ order: o, veeqo, onDone }: { order: MarketOrder; veeqo: bool
 }
 
 export default function Orders() {
-  const { run } = useAction();
+  const { busy, run } = useAction();
   const { me } = useAdmin();
   const [data, setData] = useState<Data | null>(null);
   const [days, setDays] = useState("30");
@@ -107,6 +116,8 @@ export default function Orders() {
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(100);
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState<MarketOrder[] | null>(null);
 
   const load = useCallback(async () => setData(await adminApi("GET", `/api/orders?days=${days}`)), [days]);
   useEffect(() => {
@@ -130,6 +141,17 @@ export default function Orders() {
         (!q || o.orderId.toLowerCase().includes(q) || o.items.some((i) => `${i.title} ${i.sku ?? ""}`.toLowerCase().includes(q))),
     );
   }, [data, platform, status, search]);
+
+  const veeqo = Boolean(data?.veeqo) && (me.owner || me.permissions.includes("labels"));
+  // Only orders in the list as filtered now, so nothing out of sight is bought.
+  const toShip = orders.filter(canLabel);
+  const toBuy = toShip.filter((o) => ticked.has(o.key));
+  const toPrint = orders.filter((o) => canPrint(o) && ticked.has(o.key));
+  const tick = (keys: string[], on: boolean) => setTicked((was) => {
+    const next = new Set(was);
+    keys.forEach((k) => (on ? next.add(k) : next.delete(k)));
+    return next;
+  });
 
   const sold = orders.filter((o) => o.status !== "cancelled" && o.total !== null);
   const revenue = sold.reduce((n, o) => n + o.total!, 0);
@@ -155,7 +177,7 @@ export default function Orders() {
       {data && !data.veeqo && me.owner && <ConnectVeeqo onDone={load} />}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Revenue" value={money(revenue)} hint={`${orders.length} orders`} />
-        <Stat label="Needs shipping" value={String(orders.filter((o) => needsShipping(o) && !o.fba && !o.mcf).length)} hint="by you" />
+        <Stat label="Needs shipping" value={String(toShip.length)} hint="by you" />
         <Stat label="Shipped" value={String(count("shipped"))} />
         <Stat label="Average order" value={sold.length ? money(revenue / sold.length) : "—"} />
       </div>
@@ -165,9 +187,22 @@ export default function Orders() {
         <Choice label="Placed in" value={days} onChange={setDays} options={[["1", "Last 24 hours"], ["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]].map(([value, label]) => ({ value, label }))} />
         <TextField label="Search" placeholder="Title, SKU or order number" value={search} onChange={setSearch} />
       </div>
+      {veeqo && !bulk && (toShip.length > 0 || toPrint.length > 0) && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-background px-4 py-3 text-sm">
+          {toShip.length > 0 && (
+            <label className="flex flex-1 basis-64 items-center gap-3">
+              <input type="checkbox" className="size-5 shrink-0" checked={toBuy.length === toShip.length} onChange={(e) => tick(toShip.map((o) => o.key), e.target.checked)} />
+              Select all that need shipping ({toShip.length})
+            </label>
+          )}
+          {toBuy.length > 0 && <Button size="sm" onClick={() => setBulk(toBuy)}>Get prices for {toBuy.length} {toBuy.length === 1 ? "label" : "labels"}</Button>}
+          {toPrint.length > 0 && <Button size="sm" variant="outline" disabled={busy} onClick={() => openLabels(run, toPrint.map((o) => o.key))}>Print {toPrint.length} {toPrint.length === 1 ? "label" : "labels"}</Button>}
+        </div>
+      )}
+      {bulk && <BulkLabels orders={bulk} onDone={load} onClose={() => setBulk(null)} />}
       <div className="rounded-lg border bg-background px-4">
         {orders.length === 0 ? <Empty>{data ? "No orders match." : "Loading…"}</Empty> : (
-          <ul className="divide-y">{orders.slice(0, shown).map((o) => <OrderRow key={o.key} order={o} veeqo={data!.veeqo && (me.owner || me.permissions.includes("labels"))} onDone={load} />)}</ul>
+          <ul className="divide-y">{orders.slice(0, shown).map((o) => <OrderRow key={o.key} order={o} veeqo={veeqo} ticked={ticked.has(o.key)} onTick={(on) => tick([o.key], on)} onDone={load} />)}</ul>
         )}
       </div>
       {orders.length > shown && <Button variant="outline" onClick={() => setShown(shown + 200)}>Show more ({orders.length - shown} left)</Button>}
