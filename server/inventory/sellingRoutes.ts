@@ -7,6 +7,7 @@ import type { AmazonBook } from "@shared/listing";
 import {
   expenseSchema,
   fbaSettingsSchema,
+  labelPackageSchema,
   listingPrefsSchema,
   memberSchema,
   packedBoxSchema,
@@ -22,15 +23,17 @@ import * as batches from "./batches";
 import { BatchError } from "./batches";
 import * as fba from "./fba";
 import { getScanSettings } from "./listings";
+import * as labels from "./labels";
 import * as orders from "./orders";
 import * as profit from "./profit";
 import * as selling from "./selling";
 import * as stock from "./stock";
 import { inventoryStore } from "./store";
 import * as team from "./team";
+import * as veeqo from "./veeqo";
 import { requireAdmin, requireApiKey, requireOwner } from "./team";
 
-const EXPECTED = [team.TeamError, selling.SellingError, BatchError, fba.FbaError, orders.OrderError];
+const EXPECTED = [team.TeamError, selling.SellingError, BatchError, fba.FbaError, orders.OrderError, veeqo.VeeqoError];
 
 // Runs a handler and sends what it returns. Problems the person can fix come
 // back as a message; anything else goes to the server's error handler.
@@ -169,7 +172,7 @@ export function registerSellingRoutes(app: Express) {
 
   // ---- Orders ----
   app.get("/api/orders", requireAdmin, handle((req) => ({
-    orders: orders.listOrders(days(req, 30)), job: orders.ordersJob(), connections: orders.connections(),
+    orders: orders.listOrders(days(req, 30)), job: orders.ordersJob(), connections: orders.connections(), veeqo: veeqo.veeqoConfigured(),
   })));
   app.post("/api/orders/refresh", requireAdmin, handle(() => orders.startOrdersSync()));
   app.post("/api/orders/:key/ship", requireAdmin, handle((req) => {
@@ -177,6 +180,30 @@ export function registerSellingRoutes(app: Express) {
     return orders.markShipped(String(req.params.key), b.carrier, b.tracking);
   }));
   app.post("/api/orders/:key/amazon-ships", requireAdmin, handle((req) => orders.fulfilFromFba(String(req.params.key))));
+
+  // ---- Shipping labels through Veeqo ----
+  app.put("/api/veeqo/key", requireOwner, handle((req) =>
+    veeqo.saveApiKey(z.string().trim().min(10, "Paste the key from Veeqo").max(500).regex(/^[\x21-\x7e]+$/, "That doesn't look like a Veeqo key").parse(req.body?.key)),
+  ));
+  app.get("/api/orders/:key/label", requireAdmin, handle((req) => labels.setup(String(req.params.key))));
+  app.post("/api/orders/:key/label/rates", requireAdmin, handle((req) => labels.rates(String(req.params.key), labelPackageSchema.parse(req.body))));
+  app.post("/api/orders/:key/label/buy", requireAdmin, handle((req) => {
+    const b = z.object({ rateId: z.string().min(1).max(300), price: z.number().positive() }).parse(req.body);
+    return labels.buyLabel(String(req.params.key), b.rateId, b.price, req.actor!.name);
+  }));
+  app.post("/api/orders/:key/label/recheck", requireAdmin, handle((req) => labels.recheck(String(req.params.key))));
+  app.post("/api/orders/:key/label/link", requireAdmin, handle((req) => labels.labelLink(String(req.params.key))));
+  // Opened by the browser itself, so the short-lived token stands in for the sign-in.
+  app.get("/api/order-label.pdf", async (req, res, next) => {
+    try {
+      const pdf = await labels.linkedLabel(String(req.query.t ?? ""));
+      if (!pdf) return res.status(404).type("text").send("This link has expired. Open the label again from the Orders page.");
+      res.set({ "Content-Disposition": 'inline; filename="label.pdf"', "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" }).type("application/pdf").send(pdf);
+    } catch (e) {
+      if (e instanceof veeqo.VeeqoError) return res.status(502).type("text").send(e.message);
+      next(e);
+    }
+  });
 
   // ---- FBA shipments ----
   app.get("/api/fba/settings", requireAdmin, handle(() => fba.getSettings()));

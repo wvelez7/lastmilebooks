@@ -390,6 +390,7 @@ export const PERMISSIONS = [
   { value: "list", label: "List books", meaning: "Build batches and put them live" },
   { value: "inventory", label: "Inventory", meaning: "See and change stock" },
   { value: "orders", label: "Orders and returns", meaning: "See orders and returns" },
+  { value: "labels", label: "Buy shipping labels", meaning: "Buy postage for orders on your Veeqo account" },
   { value: "shipments", label: "FBA shipments", meaning: "Pack and ship to Amazon, including paid labels" },
   { value: "pricing", label: "Repricers", meaning: "Change prices and repricer rules" },
   { value: "money", label: "Money", meaning: "See costs, profit and refunds" },
@@ -624,7 +625,41 @@ export interface MarketOrder {
   fba: boolean; // Amazon ships it
   items: { sku: string | null; title: string; quantity: number; box: string | null; fbaStock: boolean }[];
   mcf: string | null; // the Amazon fulfillment order shipping an eBay sale
+  label: OrderLabel | null; // bought through Veeqo
 }
+
+export interface OrderLabel {
+  carrier: string; // "USPS Media Mail"
+  tracking: string | null;
+  cost: number | null;
+}
+// Ounces and inches.
+export interface LabelPackage {
+  weight: number | null;
+  length: number | null;
+  width: number | null;
+  height: number | null;
+}
+export interface LabelSetup {
+  label: OrderLabel | null; // it already has one, and the rest is empty
+  veeqoNumber: string | null;
+  shipTo: string | null; // city and state only
+  package: LabelPackage | null;
+}
+export interface LabelRate {
+  id: string;
+  title: string;
+  price: number;
+  arrives: string | null;
+  days: number | null;
+}
+const size = (what: string) => z.number({ message: `Enter the ${what}` }).positive(`Enter the ${what}`);
+export const labelPackageSchema = z.object({
+  weight: size("weight").max(2400, "150 lb is the most a carrier takes"),
+  length: size("length").max(108),
+  width: size("width").max(108),
+  height: size("height").max(108),
+});
 
 // ---- Refund finder -------------------------------------------------------------------------
 

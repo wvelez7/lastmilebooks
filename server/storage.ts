@@ -322,6 +322,14 @@ sqlite.exec(`
     mcf TEXT
   );
   CREATE INDEX IF NOT EXISTS market_orders_placed ON market_orders (placed_at);
+  CREATE TABLE IF NOT EXISTS order_labels (
+    order_key TEXT PRIMARY KEY,
+    shipment_id INTEGER NOT NULL,
+    carrier TEXT NOT NULL,
+    tracking TEXT,
+    cost REAL,
+    bought_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS repricer_templates (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     position INTEGER NOT NULL DEFAULT 0,

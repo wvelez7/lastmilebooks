@@ -5,7 +5,8 @@ import { AdminPageFrame, Choice, Empty, Stat, TextField } from "@/components/Adm
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { adminApi, downloadCsv, money, shortDate, useAction } from "@/lib/admin";
+import { BuyLabel, ConnectVeeqo, PrintLabel } from "@/components/VeeqoLabel";
+import { adminApi, downloadCsv, money, shortDate, useAction, useAdmin } from "@/lib/admin";
 
 // Every order from every marketplace in one list.
 
@@ -13,11 +14,15 @@ interface Data {
   orders: MarketOrder[];
   job: { running: boolean; finishedAt: string | null; notes: string[] };
   connections: Record<OrderPlatform, boolean>;
+  veeqo: boolean;
 }
 
 const PLATFORMS: Record<OrderPlatform, string> = { amazon: "Amazon", ebay: "eBay", abebooks: "AbeBooks", whatnot: "Whatnot" };
 const STATUSES: Record<OrderStatus, string> = { needs_action: "Needs shipping", pending: "Pending", shipped: "Shipped", cancelled: "Cancelled" };
 const CARRIERS = ["USPS", "UPS", "FedEx", "DHL", "Other"];
+
+// A label bought here is as good as shipped, until the marketplace hears from Veeqo.
+const needsShipping = (o: MarketOrder) => o.status === "needs_action" && !o.label;
 
 function orderUrl(o: MarketOrder): string | null {
   if (o.platform === "amazon") return `https://sellercentral.amazon.com/orders-v3/order/${encodeURIComponent(o.orderId)}`;
@@ -25,13 +30,15 @@ function orderUrl(o: MarketOrder): string | null {
   return null;
 }
 
-function OrderRow({ order: o, onDone }: { order: MarketOrder; onDone: () => Promise<void> }) {
+function OrderRow({ order: o, veeqo, onDone }: { order: MarketOrder; veeqo: boolean; onDone: () => Promise<void> }) {
   const { busy, run } = useAction();
   const [open, setOpen] = useState(false);
+  const [buying, setBuying] = useState(false);
   const [carrier, setCarrier] = useState("USPS");
   const [tracking, setTracking] = useState("");
   const url = orderUrl(o);
-  const waiting = o.status === "needs_action" && !o.fba;
+  const waiting = needsShipping(o) && !o.fba;
+  const canBuyLabel = waiting && !o.mcf && veeqo;
   const canShipHere = waiting && !o.mcf && (o.platform === "ebay" || o.platform === "abebooks");
   const canHandOver = waiting && !o.mcf && o.platform === "ebay" && o.items.every((i) => i.fbaStock);
   return (
@@ -52,11 +59,14 @@ function OrderRow({ order: o, onDone }: { order: MarketOrder; onDone: () => Prom
           <div>{PLATFORMS[o.platform]}{o.fba ? ", FBA" : ""} · {shortDate(o.placedAt)}</div>
           {url ? <a href={url} target="_blank" rel="noreferrer" className="underline">{o.orderId}</a> : o.orderId}
         </div>
-        <Badge variant={waiting ? "destructive" : "secondary"}>{o.mcf && o.status === "needs_action" ? "Amazon is shipping it" : STATUSES[o.status]}</Badge>
+        <Badge variant={waiting ? "destructive" : "secondary"}>{o.mcf && o.status === "needs_action" ? "Amazon is shipping it" : o.label && o.status === "needs_action" ? "Label bought" : STATUSES[o.status]}</Badge>
         <span className="w-20 text-right font-medium tabular-nums">{money(o.total)}</span>
       </div>
-      {(canShipHere || canHandOver) && (
+      {o.label && veeqo && <PrintLabel order={o} onDone={onDone} />}
+      {canBuyLabel && buying && <BuyLabel order={o} onDone={onDone} onClose={() => setBuying(false)} />}
+      {!buying && (canBuyLabel || canShipHere || canHandOver) && (
         <div className="flex flex-wrap items-center gap-2">
+          {canBuyLabel && !open && <Button size="sm" onClick={() => setBuying(true)}>Buy label</Button>}
           {canShipHere && !open && <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Add tracking</Button>}
           {canHandOver && (
             <Button size="sm" variant="outline" disabled={busy}
@@ -83,13 +93,14 @@ function OrderRow({ order: o, onDone }: { order: MarketOrder; onDone: () => Prom
           )}
         </div>
       )}
-      {waiting && !o.mcf && !canShipHere && <p className="text-xs text-muted-foreground">Ship this one on {PLATFORMS[o.platform]}; it updates here after.</p>}
+      {waiting && !o.mcf && !canShipHere && !canBuyLabel && <p className="text-xs text-muted-foreground">Ship this one on {PLATFORMS[o.platform]}; it updates here after.</p>}
     </li>
   );
 }
 
 export default function Orders() {
   const { run } = useAction();
+  const { me } = useAdmin();
   const [data, setData] = useState<Data | null>(null);
   const [days, setDays] = useState("30");
   const [platform, setPlatform] = useState("");
@@ -115,7 +126,7 @@ export default function Orders() {
     return (data?.orders ?? []).filter(
       (o) =>
         (!platform || o.platform === platform) &&
-        (!status || o.status === status) &&
+        (!status || (status === "needs_action" ? needsShipping(o) : o.status === status)) &&
         (!q || o.orderId.toLowerCase().includes(q) || o.items.some((i) => `${i.title} ${i.sku ?? ""}`.toLowerCase().includes(q))),
     );
   }, [data, platform, status, search]);
@@ -141,9 +152,10 @@ export default function Orders() {
     >
       {off.length > 0 && <p className="text-sm text-muted-foreground">Not connected: {off.map((p) => PLATFORMS[p]).join(", ")}.</p>}
       {data?.job.notes.map((n) => <p key={n} className="text-sm text-destructive">{n}</p>)}
+      {data && !data.veeqo && me.owner && <ConnectVeeqo onDone={load} />}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Revenue" value={money(revenue)} hint={`${orders.length} orders`} />
-        <Stat label="Needs shipping" value={String(orders.filter((o) => o.status === "needs_action" && !o.fba && !o.mcf).length)} hint="by you" />
+        <Stat label="Needs shipping" value={String(orders.filter((o) => needsShipping(o) && !o.fba && !o.mcf).length)} hint="by you" />
         <Stat label="Shipped" value={String(count("shipped"))} />
         <Stat label="Average order" value={sold.length ? money(revenue / sold.length) : "—"} />
       </div>
@@ -155,7 +167,7 @@ export default function Orders() {
       </div>
       <div className="rounded-lg border bg-background px-4">
         {orders.length === 0 ? <Empty>{data ? "No orders match." : "Loading…"}</Empty> : (
-          <ul className="divide-y">{orders.slice(0, shown).map((o) => <OrderRow key={o.key} order={o} onDone={load} />)}</ul>
+          <ul className="divide-y">{orders.slice(0, shown).map((o) => <OrderRow key={o.key} order={o} veeqo={data!.veeqo && (me.owner || me.permissions.includes("labels"))} onDone={load} />)}</ul>
         )}
       </div>
       {orders.length > shown && <Button variant="outline" onClick={() => setShown(shown + 200)}>Show more ({orders.length - shown} left)</Button>}
