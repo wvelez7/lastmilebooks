@@ -154,7 +154,10 @@ export function BulkLabels({ orders, onDone, onClose }: { orders: MarketOrder[];
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
                 <div className="font-medium">{l.order.items.map((i) => `${i.quantity > 1 ? `${i.quantity} × ` : ""}${i.title}`).join("; ")}</div>
-                <div className="text-xs text-muted-foreground">{l.order.orderId}{l.shipTo ? `, going to ${l.shipTo}` : ""}</div>
+                <div className="text-xs text-muted-foreground">
+                  {l.order.items.some((i) => i.box) && <span className="font-medium text-foreground">Box {Array.from(new Set(l.order.items.flatMap((i) => i.box ?? []))).join(", ")} · </span>}
+                  {l.order.orderId}{l.shipTo ? `, going to ${l.shipTo}` : ""}
+                </div>
               </div>
               {!l.label && <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => setLines((all) => all.filter((x) => x !== l))}>Leave out</Button>}
             </div>

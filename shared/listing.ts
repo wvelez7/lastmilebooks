@@ -113,6 +113,18 @@ export const boxSchema = z
   .toUpperCase()
   .max(8, "Keep box names to 8 characters")
   .regex(/^[A-Z0-9_.-]*$/, "Use only letters, numbers, - _ and .");
+
+// "Box69", "BOX 69" and "69" are the same box.
+export const boxName = (box: string): string => box.trim().toUpperCase().replace(/^BOX[\s_.#-]*(?=[A-Z0-9])/, "");
+
+// The box written in a SKU, for books listed before boxes were kept here
+// ("27.8K-28.49-Box69-121926-061"), or made with the default pattern
+// ("69-261109-G-01"). Null when it doesn't say.
+export function boxFromSku(sku: string): string | null {
+  const m = /(?:^|[^a-z0-9])box[\s_.#-]*(\d+[a-z]?)(?![a-z0-9])/i.exec(sku) ?? /^([a-z0-9_.-]{1,8})-\d{6}-(?:N|LN|VG|G|A)-\d+$/i.exec(sku);
+  return m ? boxName(m[1]) : null;
+}
+
 export const MAX_SKU_LENGTH = 40; // Amazon's limit
 
 export const listingSettingsSchema = z.object({

@@ -28,6 +28,39 @@ const needsShipping = (o: MarketOrder) => o.status === "needs_action" && !o.labe
 const canLabel = (o: MarketOrder) => needsShipping(o) && !o.fba && !o.mcf;
 const canPrint = (o: MarketOrder) => o.status === "needs_action" && Boolean(o.label);
 
+// Still on the shelf: a bought label doesn't mean the book has been pulled.
+const toPull = (o: MarketOrder) => o.status === "needs_action" && !o.fba && !o.mcf;
+
+interface BoxGroup {
+  box: string | null;
+  orders: MarketOrder[];
+  // Books here that belong to an order shown under another box.
+  extras: { order: MarketOrder; title: string; quantity: number; under: string }[];
+  books: number;
+}
+
+// Box 2 before box 10, and orders with no known box last. An order shows once,
+// under its first box; its other boxes get a line saying what else to take.
+function byBox(orders: MarketOrder[]): BoxGroup[] {
+  const groups = new Map<string | null, BoxGroup>();
+  const at = (box: string | null) => {
+    if (!groups.has(box)) groups.set(box, { box, orders: [], extras: [], books: 0 });
+    return groups.get(box)!;
+  };
+  const order = (a: string | null, b: string | null) => (a === b ? 0 : a === null ? 1 : b === null ? -1 : a.localeCompare(b, "en", { numeric: true }));
+  for (const o of orders) {
+    const first = o.items.map((i) => i.box).sort(order)[0] ?? null;
+    at(first).orders.push(o);
+    for (const i of o.items) {
+      at(i.box).books += i.quantity;
+      if (i.box !== first) at(i.box).extras.push({ order: o, title: i.title, quantity: i.quantity, under: first! });
+    }
+  }
+  return Array.from(groups.values()).sort((a, b) => order(a.box, b.box));
+}
+
+const howMany = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+
 function orderUrl(o: MarketOrder): string | null {
   if (o.platform === "amazon") return `https://sellercentral.amazon.com/orders-v3/order/${encodeURIComponent(o.orderId)}`;
   if (o.platform === "ebay") return `https://www.ebay.com/sh/ord/details?orderid=${encodeURIComponent(o.orderId)}`;
@@ -115,6 +148,7 @@ export default function Orders() {
   const [platform, setPlatform] = useState("");
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
+  const [arrange, setArrange] = useState<"box" | "newest">("box");
   const [shown, setShown] = useState(100);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<MarketOrder[] | null>(null);
@@ -143,15 +177,21 @@ export default function Orders() {
   }, [data, platform, status, search]);
 
   const veeqo = Boolean(data?.veeqo) && (me.owner || me.permissions.includes("labels"));
+  const boxes = arrange === "box" ? byBox(orders.filter(toPull)) : [];
+  const rest = arrange === "box" ? orders.filter((o) => !toPull(o)) : orders;
+  // Labels are priced and printed in the order shown, so they match the pile of books.
+  const inOrder = arrange === "box" ? [...boxes.flatMap((g) => g.orders), ...rest] : orders;
   // Only orders in the list as filtered now, so nothing out of sight is bought.
-  const toShip = orders.filter(canLabel);
+  const toShip = inOrder.filter(canLabel);
   const toBuy = toShip.filter((o) => ticked.has(o.key));
-  const toPrint = orders.filter((o) => canPrint(o) && ticked.has(o.key));
+  const toPrint = inOrder.filter((o) => canPrint(o) && ticked.has(o.key));
   const tick = (keys: string[], on: boolean) => setTicked((was) => {
     const next = new Set(was);
     keys.forEach((k) => (on ? next.add(k) : next.delete(k)));
     return next;
   });
+
+  const row = (o: MarketOrder) => <OrderRow key={o.key} order={o} veeqo={veeqo} ticked={ticked.has(o.key)} onTick={(on) => tick([o.key], on)} onDone={load} />;
 
   const sold = orders.filter((o) => o.status !== "cancelled" && o.total !== null);
   const revenue = sold.reduce((n, o) => n + o.total!, 0);
@@ -181,10 +221,11 @@ export default function Orders() {
         <Stat label="Shipped" value={String(count("shipped"))} />
         <Stat label="Average order" value={sold.length ? money(revenue / sold.length) : "—"} />
       </div>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Choice label="Marketplace" value={platform} onChange={setPlatform} options={[{ value: "", label: "All" }, ...Object.entries(PLATFORMS).map(([value, label]) => ({ value, label }))]} />
         <Choice label="Status" value={status} onChange={setStatus} options={[{ value: "", label: "All" }, ...Object.entries(STATUSES).map(([value, label]) => ({ value, label }))]} />
         <Choice label="Placed in" value={days} onChange={setDays} options={[["1", "Last 24 hours"], ["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]].map(([value, label]) => ({ value, label }))} />
+        <Choice label="Arrange by" value={arrange} onChange={setArrange} options={[{ value: "box", label: "Box" }, { value: "newest", label: "Newest first" }]} />
         <TextField label="Search" placeholder="Title, SKU or order number" value={search} onChange={setSearch} />
       </div>
       {veeqo && !bulk && (toShip.length > 0 || toPrint.length > 0) && (
@@ -200,12 +241,37 @@ export default function Orders() {
         </div>
       )}
       {bulk && <BulkLabels orders={bulk} onDone={load} onClose={() => setBulk(null)} />}
-      <div className="rounded-lg border bg-background px-4">
+      {boxes.map((g) => {
+        const name = g.box ? `Box ${g.box}` : "No box number";
+        const tickable = veeqo ? g.orders.filter((o) => canLabel(o) || canPrint(o)) : [];
+        return (
+          <section key={g.box ?? ""} aria-label={name} className="overflow-hidden rounded-lg border bg-background">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted px-4 py-3">
+              {tickable.length > 0 && (
+                <input type="checkbox" className="size-5 shrink-0" aria-label={`Select every order in ${name}`} checked={tickable.every((o) => ticked.has(o.key))} onChange={(e) => tick(tickable.map((o) => o.key), e.target.checked)} />
+              )}
+              <h2 className="text-base font-semibold">{name}</h2>
+              <span className="text-sm text-muted-foreground">{[howMany(g.orders.length + new Set(g.extras.map((x) => x.order.key)).size, "order"), g.books > 0 && howMany(g.books, "book")].filter(Boolean).join(", ")}</span>
+            </div>
+            <ul className="divide-y px-4">
+              {g.orders.map(row)}
+              {g.extras.map((x, n) => (
+                <li key={`${x.order.key}:${n}`} className="py-3 text-sm">
+                  <span className="font-medium">{x.quantity > 1 ? `${x.quantity} × ` : ""}{x.title}</span>
+                  <div className="text-xs text-muted-foreground">Goes with order {x.order.orderId}, under Box {x.under}</div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      {boxes.length > 0 && rest.length > 0 && <h2 className="pt-2 text-base font-semibold">Other orders</h2>}
+      {(rest.length > 0 || boxes.length === 0) && <div className="rounded-lg border bg-background px-4">
         {orders.length === 0 ? <Empty>{data ? "No orders match." : "Loading…"}</Empty> : (
-          <ul className="divide-y">{orders.slice(0, shown).map((o) => <OrderRow key={o.key} order={o} veeqo={veeqo} ticked={ticked.has(o.key)} onTick={(on) => tick([o.key], on)} onDone={load} />)}</ul>
+          <ul className="divide-y">{rest.slice(0, shown).map(row)}</ul>
         )}
-      </div>
-      {orders.length > shown && <Button variant="outline" onClick={() => setShown(shown + 200)}>Show more ({orders.length - shown} left)</Button>}
+      </div>}
+      {rest.length > shown && <Button variant="outline" onClick={() => setShown(shown + 200)}>Show more ({rest.length - shown} left)</Button>}
     </AdminPageFrame>
   );
 }
