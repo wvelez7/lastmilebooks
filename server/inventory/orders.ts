@@ -1,7 +1,7 @@
 // Orders from every marketplace in one list. Kept without buyers' names or
 // addresses: those are read from the marketplace only at the moment an eBay
 // order is handed to Amazon to ship.
-import type { MarketOrder, OrderPlatform, OrderStatus } from "@shared/selling";
+import type { MarketOrder, OrderLabel, OrderPlatform, OrderStatus } from "@shared/selling";
 import { sqlite } from "../storage";
 import * as abebooks from "./abebooks";
 import * as amazon from "./amazon";
@@ -35,6 +35,12 @@ function save(o: { platform: OrderPlatform; orderId: string; placedAt: string; s
 
 function find(key: string): Row | undefined {
   return sqlite.prepare("SELECT * FROM market_orders WHERE key = ?").get(key) as Row | undefined;
+}
+
+export function findOrder(key: string): Row {
+  const row = find(key);
+  if (!row) throw new OrderError("Order not found");
+  return row;
 }
 
 function amazonStatus(o: amazon.AmazonOrder): OrderStatus {
@@ -187,7 +193,13 @@ export function listOrders(days: number): MarketOrder[] {
   const rows = sqlite
     .prepare("SELECT * FROM market_orders WHERE placed_at >= ? ORDER BY placed_at DESC")
     .all(new Date(Date.now() - days * DAY).toISOString()) as Row[];
+  const labels = new Map(
+    (sqlite.prepare("SELECT order_key, carrier, tracking, cost FROM order_labels").all() as (OrderLabel & { order_key: string })[]).map(
+      ({ order_key, ...l }) => [order_key, l],
+    ),
+  );
   return rows.map((r) => ({
+    label: labels.get(r.key) ?? null,
     key: r.key, platform: r.platform, orderId: r.order_id, placedAt: r.placed_at, status: r.status, total: r.total,
     fba: Boolean(r.fba), mcf: r.mcf,
     items: (JSON.parse(r.items) as Line[]).map((l) => ({

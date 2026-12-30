@@ -116,6 +116,7 @@ Phone page at `/#/scan` (enter `ADMIN_KEY`; it's remembered on the device). Scan
 - **Scanner batches** (`/#/scan`): list on Amazon (shipped by you or FBA), eBay and AbeBooks. Books can carry a buy cost, supplier, purchase date, photos, and prices from your pricing rule.
 - **Scout** (`/#/scout`): look a book up against your buying rules and keep a buy list that turns into a batch.
 - **Orders** (`/#/orders`): orders from every marketplace. Buyers' names and addresses are never stored.
+- **Shipping labels** (`/#/orders`, `server/inventory/labels.ts`): with Veeqo connected, **Buy label** finds the order in Veeqo, shows its rates, buys the one you confirm and prints the PDF. Veeqo charges your account and sends the tracking to the marketplace. The owner pastes a Veeqo API key on the page once (or set `VEEQO_API_KEY`); team members need the **Buy shipping labels** permission. An order that already has a label in Veeqo is never bought again; to cancel a label, delete the shipment in Veeqo.
 - **FBA** (`/#/fba`): plan, pack, pick warehouses and carriers, then print labels. Nothing is charged until you confirm the shown total. Needs the **Amazon Fulfillment** role: add it to your Amazon app, authorize again, and replace `AMAZON_REFRESH_TOKEN`.
 - **Costs and P&L** (`/#/money`): expenses, book costs, suppliers, the statement, and FBA refunds Amazon may owe you.
 - **Repricer templates** (`/#/repricer`): rules by channel, condition, SKU and age, with a profit floor. Your overall min and max still apply.
