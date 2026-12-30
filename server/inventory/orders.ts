@@ -2,6 +2,7 @@
 // addresses: those are read from the marketplace only at the moment an eBay
 // order is handed to Amazon to ship.
 import type { MarketOrder, OrderLabel, OrderPlatform, OrderStatus } from "@shared/selling";
+import { boxFromSku, boxName } from "@shared/listing";
 import { sqlite } from "../storage";
 import * as abebooks from "./abebooks";
 import * as amazon from "./amazon";
@@ -187,9 +188,16 @@ export function connections(): Record<OrderPlatform, boolean> {
 
 export function listOrders(days: number): MarketOrder[] {
   const boxes = new Map(
-    (sqlite.prepare("SELECT sku, box FROM batch_items WHERE box != ''").all() as { sku: string; box: string }[]).map((r) => [r.sku, r.box]),
+    (sqlite.prepare("SELECT sku, box FROM batch_items WHERE box != ''").all() as { sku: string; box: string }[]).map((r) => [r.sku, boxName(r.box)]),
   );
-  const fbaSkus = new Set(inventoryStore.listItems().filter((i) => i.fba).map((i) => i.sku));
+  const stock = inventoryStore.listItems();
+  const fbaSkus = new Set(stock.filter((i) => i.fba).map((i) => i.sku));
+  // A book can sell under a different SKU on Amazon or AbeBooks.
+  const ourSku = new Map(stock.flatMap((i) => [i.amazonSku, i.abebooksSku].flatMap((s) => (s && s !== i.sku ? [[s, i.sku] as const] : []))));
+  const boxOf = (sku: string): string | null => {
+    const ours = ourSku.get(sku);
+    return boxes.get(sku) ?? (ours && boxes.get(ours)) ?? boxFromSku(sku) ?? (ours ? boxFromSku(ours) : null);
+  };
   const rows = sqlite
     .prepare("SELECT * FROM market_orders WHERE placed_at >= ? ORDER BY placed_at DESC")
     .all(new Date(Date.now() - days * DAY).toISOString()) as Row[];
@@ -203,7 +211,7 @@ export function listOrders(days: number): MarketOrder[] {
     key: r.key, platform: r.platform, orderId: r.order_id, placedAt: r.placed_at, status: r.status, total: r.total,
     fba: Boolean(r.fba), mcf: r.mcf,
     items: (JSON.parse(r.items) as Line[]).map((l) => ({
-      ...l, box: (l.sku && boxes.get(l.sku)) || null, fbaStock: Boolean(l.sku && fbaSkus.has(l.sku)),
+      ...l, box: l.sku ? boxOf(l.sku) : null, fbaStock: Boolean(l.sku && fbaSkus.has(l.sku)),
     })),
   }));
 }
