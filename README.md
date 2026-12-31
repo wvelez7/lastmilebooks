@@ -123,6 +123,16 @@ Phone page at `/#/scan` (enter `ADMIN_KEY`; it's remembered on the device). Scan
 - **Read-only API**: `GET /api/v1/batches` and `/api/v1/batches/:id` with `Authorization: Bearer <key>`; make keys in Settings.
 - AbeBooks needs `ABEBOOKS_USERNAME` and `ABEBOOKS_API_KEY`. Only the US marketplaces are supported.
 
+## Book finder
+
+Admin page at `/#/finder` for the books in the garage boxes. Type what a customer wants, like "world war 2 books but not pocket sized", to see what matches and which box each book is in. Copy the list for the customer, or mark books sold.
+
+- **Live sheet** (`server/inventory/finderSheet.ts`): the "Whatnot book inventory" Google Sheet is the master list, read every minute. Books sold on the page move from its **Inventory** tab to its **Sold** tab. If Google can't be reached, sales are kept and retried. Inventory needs **Title** and **Box**; **Author**, **Qty**, **Theme**, **Format**, **Size** (Pocket or Full), **Subjects** and **Notes** are used when there.
+- To set it up: put the service account key in `GOOGLE_SERVICE_ACCOUNT_JSON` (the pickup calendar uses the same one), turn on the Google Sheets API in that Google Cloud project, share the sheet with the address the page shows, and paste its link there. Until then you can upload the sheet as an Excel file.
+- **Photo of sold books** (`server/inventory/finderPhoto.ts`): Claude reads the titles, `matchPhoto` in `shared/finder.ts` finds them in the boxes, and nothing is marked sold until you confirm. Needs `ANTHROPIC_API_KEY`; you pay Anthropic per photo.
+- Sizes set on the page stay on the site and survive every sync.
+- Requests are read by plain rules in `shared/finder.ts`, not AI, so searching is free and instant. These books are separate from the SKU-matched inventory and never sync to a marketplace.
+
 ## ShopGoodwill finder
 
 Admin page at `/#/goodwill`. It ranks ShopGoodwill book listings by estimated resale profit. Nothing here bids or buys.

@@ -1,4 +1,5 @@
-import { createSign } from "node:crypto";
+import { googleToken, readServiceAccount } from "./google";
+import type { ServiceAccount } from "./google";
 import type { PickupRequest } from "@shared/schema";
 
 /**
@@ -15,8 +16,6 @@ import type { PickupRequest } from "@shared/schema";
  * If either is missing, calendar sync is simply skipped.
  */
 
-type ServiceAccount = { client_email: string; private_key: string };
-
 // Trimmed: values pasted into Render's dashboard can pick up stray whitespace
 // or a trailing newline, which makes Google answer "Not Found".
 function calendarId(): string {
@@ -24,61 +23,13 @@ function calendarId(): string {
 }
 
 function serviceAccount(): ServiceAccount | null {
-  const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim();
-  if (!raw || !calendarId()) return null;
-  try {
-    const sa = JSON.parse(raw);
-    if (!sa.client_email || !sa.private_key) throw new Error("missing fields");
-    return { client_email: sa.client_email, private_key: sa.private_key };
-  } catch (e) {
-    console.error("[calendar] GOOGLE_SERVICE_ACCOUNT_JSON is not a valid key file:", e);
-    return null;
-  }
+  return calendarId() ? readServiceAccount() : null;
 }
+
+const accessToken = (sa: ServiceAccount) => googleToken(sa, "https://www.googleapis.com/auth/calendar.events");
 
 export function calendarConfigured(): boolean {
   return serviceAccount() !== null;
-}
-
-let cachedToken: { token: string; expiresAt: number } | null = null;
-
-async function accessToken(sa: ServiceAccount): Promise<string> {
-  if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) {
-    return cachedToken.token;
-  }
-  const now = Math.floor(Date.now() / 1000);
-  const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
-  const unsigned =
-    b64({ alg: "RS256", typ: "JWT" }) +
-    "." +
-    b64({
-      iss: sa.client_email,
-      scope: "https://www.googleapis.com/auth/calendar.events",
-      aud: "https://oauth2.googleapis.com/token",
-      iat: now,
-      exp: now + 3600,
-    });
-  const signature = createSign("RSA-SHA256")
-    .update(unsigned)
-    .sign(sa.private_key, "base64url");
-
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion: `${unsigned}.${signature}`,
-    }),
-  });
-  if (!res.ok) {
-    throw new Error(`Google token request failed: ${res.status} ${await res.text()}`);
-  }
-  const body = (await res.json()) as { access_token: string; expires_in: number };
-  cachedToken = {
-    token: body.access_token,
-    expiresAt: Date.now() + body.expires_in * 1000,
-  };
-  return body.access_token;
 }
 
 const TIME_ZONE = "America/Los_Angeles";

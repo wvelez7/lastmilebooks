@@ -11,6 +11,7 @@ import {
 } from "./calendar";
 import { registerInventoryRoutes } from "./inventory/routes";
 import { startInventorySync } from "./inventory/sync";
+import { startFinderSync } from "./inventory/finderSheet";
 import { startWhatnotShows } from "./inventory/whatnotListings";
 import { startListingRefresh } from "./inventory/listings";
 import { startRepricer } from "./inventory/repricer";
@@ -128,6 +129,7 @@ export async function registerRoutes(
   // Cross-marketplace inventory sync (admin page at /#/inventory)
   registerInventoryRoutes(app);
   startInventorySync();
+  startFinderSync();
   startWhatnotShows();
   startListingRefresh();
   startRepricer();
