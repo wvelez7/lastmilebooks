@@ -59,6 +59,7 @@ const RULES: [RegExp, Permission[] | "any", string?][] = [
   [/^\/api\/inventory\/whatnot/, ["inventory"]],
   [/^\/api\/inventory/, ["inventory"]],
   [/^\/api\/supplies/, ["inventory"]],
+  [/^\/api\/finder/, ["inventory"]],
   [/^\/api\/stock/, ["inventory", "shipments"]],
   // Spends money, so it's its own permission. Any case, as Express matches.
   [/^\/api\/orders\/[^/]+\/label/i, ["labels"]],

@@ -21,6 +21,10 @@ import { inventoryStore } from "./store";
 import * as batches from "./batches";
 import { BatchError } from "./batches";
 import * as supplies from "./supplies";
+import * as finder from "./finder";
+import * as finderSheet from "./finderSheet";
+import { photoReady, readPhoto } from "./finderPhoto";
+import { connectSchema, photoSchema, sellSchema, sizeSchema } from "@shared/finder";
 import * as whatnot from "./whatnot";
 import * as whatnotListings from "./whatnotListings";
 import { whatnotSettingsSchema } from "@shared/whatnot";
@@ -819,6 +823,58 @@ export function registerInventoryRoutes(app: Express) {
       }
     },
   );
+
+  // Books in the garage boxes (admin page at /#/finder). FinderError messages are written for the person.
+  const finderRoute = (fn: (req: express.Request) => unknown) => async (req: express.Request, res: Response, next: express.NextFunction) => {
+    try {
+      res.json(await fn(req));
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: e.issues[0]?.message });
+      if (e instanceof finder.FinderError) return res.status(400).json({ error: e.message });
+      next(e);
+    }
+  };
+  const syncQuietly = () => finderSheet.syncSheet().catch(() => {}); // kept and retried; the page shows the problem
+
+  app.get("/api/finder", requireAdmin, finderRoute(() => ({ ...finder.finderData(), sheet: finderSheet.sheetStatus(), photos: photoReady() })));
+
+  app.post("/api/finder/upload", requireAdmin, express.raw({ type: "application/octet-stream", limit: "10mb" }), finderRoute((req) => {
+    if (finderSheet.sheetStatus().url) throw new finder.FinderError("The list comes from your Google Sheet now, so there's nothing to upload.");
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new finder.FinderError("Empty file");
+    return finder.importBooks(req.body);
+  }));
+
+  app.put("/api/finder/sheet", requireAdmin, finderRoute(async (req) => {
+    await finderSheet.connectSheet(connectSchema.parse(req.body).link);
+    return { ok: true };
+  }));
+
+  app.post("/api/finder/sync", requireAdmin, finderRoute(async () => {
+    await finderSheet.syncSheet();
+    return { ok: true };
+  }));
+
+  app.post("/api/finder/photo", requireAdmin, finderRoute(async (req) => {
+    const seen = await readPhoto(photoSchema.parse(req.body).photo);
+    return { seen };
+  }));
+
+  app.post("/api/finder/sold", requireAdmin, finderRoute(async (req) => {
+    finder.sellBooks(sellSchema.parse(req.body).books);
+    await syncQuietly();
+    return { waiting: finderSheet.sheetStatus().waiting };
+  }));
+
+  app.delete("/api/finder/sold/:id", requireAdmin, finderRoute(async (req) => {
+    if (!(await finderSheet.undoSaleInSheet(Number(req.params.id)))) throw new finder.FinderError("That sale was already undone");
+    return { ok: true };
+  }));
+
+  app.put("/api/finder/size", requireAdmin, finderRoute((req) => {
+    const { ids, size } = sizeSchema.parse(req.body);
+    finder.setSize(ids, size);
+    return { ok: true };
+  }));
 
   // Shipping supplies (admin page at /#/supplies). Any stock change can cross a
   // reorder point, so each route below re-checks and emails in the background.

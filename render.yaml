@@ -49,6 +49,8 @@ services:
         sync: false
       - key: GOOGLE_CALENDAR_ID
         sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
       - key: EMAIL_TO
         value: thelastmilebooks@gmail.com,haylee@lastmilebooks.com
       - key: EMAIL_REPLY_TO
