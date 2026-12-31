@@ -37,6 +37,14 @@ function money(n: number | null | undefined): string {
   return n === null || n === undefined ? "—" : `$${n.toFixed(2)}`;
 }
 
+const toCents = (n: number) => Math.round(n * 100);
+
+// A typed price in cents, or null when there isn't one.
+function parseCap(text: string): number | null {
+  const t = text.trim().replace(/^\$/, "");
+  return /^(\d+\.?\d*|\.\d+)$/.test(t) ? toCents(Number(t)) : null;
+}
+
 const conditionLabel = (c: string | null) =>
   c ? c.replace(/_/g, " ").replace(/\b\w/g, (x) => x.toUpperCase()) : null;
 
@@ -540,6 +548,7 @@ export default function InventoryListings({ api }: { api: Api }) {
   const [data, setData] = useState<InventoryListingsResponse | null>(null);
   const [search, setSearch] = useState("");
   const [show, setShow] = useState<Show>("all");
+  const [maxAmazon, setMaxAmazon] = useState("");
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState<SortKey>(() => {
     const saved = localStorage.getItem(SORT_KEY);
@@ -574,6 +583,9 @@ export default function InventoryListings({ api }: { api: Api }) {
     [all],
   );
 
+  // "Amazon price at or below": null when it's empty or not a price yet.
+  const amazonCap = parseCap(maxAmazon);
+
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = all.filter((l) => {
@@ -583,6 +595,7 @@ export default function InventoryListings({ api }: { api: Api }) {
       if (show === "above" && !((gapOf(l) ?? 0) > 0.005)) return false;
       if (show === "atMin" && !atMin(l)) return false;
       if (show === "twice" && l.sameBook === 0) return false;
+      if (amazonCap !== null && !(l.amazon && toCents(l.amazon.price) <= amazonCap)) return false;
       if (!q) return true;
       return [l.title, l.isbn, l.bookKey, l.ebay?.sku, l.ebay?.itemId, l.amazon?.sku, l.amazon?.asin]
         .filter(Boolean)
@@ -597,9 +610,10 @@ export default function InventoryListings({ api }: { api: Api }) {
       .map((l, i) => ({ l, i }))
       .sort((a, b) => first.get(a.l.bookKey!)! - first.get(b.l.bookKey!)! || a.i - b.i)
       .map((x) => x.l);
-  }, [all, search, show, sort]);
+  }, [all, search, show, sort, amazonCap]);
 
-  useEffect(() => setPage(0), [search, show, sort]);
+  useEffect(() => setPage(0), [search, show, sort, amazonCap]);
+  const atCap = amazonCap === null ? 0 : shown.filter((l) => toCents(l.amazon!.price) === amazonCap).length;
   const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
   const pageRows = shown.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
@@ -753,6 +767,39 @@ export default function InventoryListings({ api }: { api: Api }) {
               {t.label} <span className="ml-1 opacity-70">{counts[t.key]}</span>
             </Button>
           ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <label htmlFor="max-amazon-price">Amazon price at or below</label>
+          <div className="flex items-center gap-1">
+            <span className="text-muted-foreground">$</span>
+            <Input
+              id="max-amazon-price"
+              className="w-24 tabular-nums"
+              inputMode="decimal"
+              placeholder="Any"
+              value={maxAmazon}
+              onChange={(e) => setMaxAmazon(e.target.value)}
+            />
+          </div>
+          {maxAmazon !== "" && (
+            <Button size="sm" variant="ghost" onClick={() => setMaxAmazon("")}>
+              Clear
+            </Button>
+          )}
+          {data && amazonCap !== null && (
+            <span role="status">
+              <span className="font-medium">
+                {shown.length} {shown.length === 1 ? "listing" : "listings"}
+              </span>
+              <span className="text-muted-foreground">
+                {" "}
+                ({atCap} at {money(amazonCap / 100)}, {shown.length - atCap} below)
+              </span>
+              {(show !== "all" || search.trim() !== "") && (
+                <span className="text-muted-foreground"> within your other filters</span>
+              )}
+            </span>
+          )}
         </div>
         <p className="text-xs text-muted-foreground">
           Amazon lists only books you ship yourself. A price you type here goes live right away and becomes the book's
