@@ -12,6 +12,8 @@ import { inventoryStore } from "./store";
 // Makes one Pinterest pin a day. Pinterest reads the feeds below and posts what's new
 // within a day, one feed per board, so nothing here signs in to Pinterest. The feeds are
 // connected in Pinterest under Settings > Create Pins in bulk > Auto-publish.
+// Keep it that way: Pinterest's guidelines forbid automation it hasn't approved, repetitive
+// pins and tricks to get around its checks, and can close the account for them.
 // Pins show bundles and groups of books, because a pin for a single copy is dead once it sells.
 
 const SITE = (process.env.SITE_URL || "https://lastmilebooks.com").replace(/\/$/, "");
@@ -238,8 +240,7 @@ function feed(board: string): string {
   const items = pins.map((p) => {
     const picture = `${SITE}/shop/pins/${p.id}.jpg`;
     const size = fs.statSync(path.join(DIR, `${p.id}.jpg`), { throwIfNoEntry: false })?.size ?? 0;
-    // The pin's number makes each address new, so Pinterest doesn't take it for a repeat.
-    const link = xml(`${SITE}${p.path}?utm_source=pinterest&utm_medium=social&utm_campaign=${board}&pin=${p.id}`);
+    const link = xml(`${SITE}${p.path}?utm_source=pinterest&utm_medium=social&utm_campaign=${board}`);
     return `<item>
 <title>${xml(p.title)}</title>
 <description>${xml(p.description)}</description>
