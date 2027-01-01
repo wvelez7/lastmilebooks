@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
 import type { Express, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { checkoutSchema, condition, guessPounds, heldBack, priceFor, shippingFor } from "@shared/shop";
@@ -6,6 +7,7 @@ import type { ShopBook, ShopOrderStatus, ShopOrderView } from "@shared/shop";
 import type { BookSize } from "@shared/finder";
 import { sendCustomerEmail, sendTeamAlert } from "../email";
 import { sqlite } from "../storage";
+import { coverKey, hasNoPicture, savedCover, saveSome } from "./covers";
 import { sellBooks } from "./finder";
 import { syncSheet } from "./finderSheet";
 import { inventoryStore } from "./store";
@@ -98,7 +100,7 @@ function booksForSale(mine?: string | null): (ShopBook & { box: string })[] {
       const pounds = r.pounds ?? guessPounds(r);
       return {
         id: r.id, title: r.title, author: r.author, box: r.box, category: r.theme, format: r.format, subjects: r.subjects,
-        condition: condition(r.notes), photo: r.photo || null, price: priceFor(pounds), pounds, quantity: r.quantity - (held.get(r.id) ?? 0),
+        condition: condition(r.notes), photo: r.photo && !hasNoPicture(r.photo) ? `/api/shop/covers/${r.id}?v=${coverKey(r.photo)}` : null, price: priceFor(pounds), pounds, quantity: r.quantity - (held.get(r.id) ?? 0),
       };
     })
     .filter((b) => b.quantity > 0);
@@ -373,6 +375,21 @@ export function startShop(): void {
   setInterval(run(everyMinute), Number(process.env.SHOP_POLL_MS) || 60_000);
   setInterval(run(findRefunds), 20 * 60_000 + 7_000);
   setTimeout(run(everyMinute), 5_000);
+
+  // Copies the covers a few at a time, so shoppers rarely wait for one.
+  let saving = false;
+  setInterval(async () => {
+    if (saving) return;
+    saving = true;
+    try {
+      const rows = sqlite.prepare("SELECT photo FROM garage_books WHERE listed > sold AND photo <> '' ORDER BY id").all() as { photo: string }[];
+      await saveSome(rows.map((r) => r.photo), 15);
+    } catch (e) {
+      console.error("[covers]", e);
+    } finally {
+      saving = false;
+    }
+  }, 60_000);
 }
 
 // ---- Addresses ------------------------------------------------------------------------------
@@ -401,6 +418,19 @@ export function registerShopRoutes(app: Express): void {
     open: stripe.stripeConfigured(),
     books: booksForSale(typeof req.query.mine === "string" ? req.query.mine : null).map(({ box: _, ...b }) => b),
   })));
+
+  app.get("/api/shop/covers/:id", async (req, res) => {
+    const row = sqlite.prepare("SELECT photo FROM garage_books WHERE id = ?").get(Number(req.params.id)) as { photo: string } | undefined;
+    if (!row?.photo) return res.sendStatus(404);
+    try {
+      const file = await savedCover(row.photo);
+      if (!file) return res.sendStatus(404);
+      // The address changes when the sheet's photo does.
+      res.set("Cache-Control", "public, max-age=2592000").type("webp").send(await fs.readFile(file));
+    } catch {
+      res.set("Cache-Control", "no-store").redirect(row.photo); // the browser may have better luck
+    }
+  });
 
   // Each try holds books for half an hour, so one visitor gets a limited number.
   const tries = new Map<string, number[]>();

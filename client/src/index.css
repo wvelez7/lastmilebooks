@@ -316,3 +316,29 @@
     inset: -1px;
   }
 }
+
+/* The shop has its own look: white, navy and red, with a bolder heading font. */
+.shop-theme {
+  --background: 0 0% 100%;
+  --foreground: 222 45% 14%;
+  --border: 220 16% 87%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 45% 14%;
+  --card-border: 220 16% 87%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 45% 14%;
+  --primary: 9 76% 44%;
+  --primary-foreground: 0 0% 100%;
+  --primary-border: hsl(9 76% 38%);
+  --secondary: 220 20% 95%;
+  --secondary-foreground: 222 45% 14%;
+  --secondary-border: hsl(220 16% 87%);
+  --muted: 220 20% 95%;
+  --muted-foreground: 220 12% 38%;
+  --input: 220 14% 66%;
+  --ring: 222 60% 40%;
+  --button-outline: hsl(220 14% 74%);
+  --font-serif: 'Bricolage Grotesque', 'DM Sans', system-ui, sans-serif;
+  background-color: #fff;
+  color: hsl(222 45% 14%);
+}

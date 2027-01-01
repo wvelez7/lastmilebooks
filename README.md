@@ -138,7 +138,8 @@ Admin page at `/#/finder` for the books in the garage boxes. Type what a custome
 Public page at `/#/shop` (`lastmilebooks.com/shop` goes there). It sells the book finder's list, so the Google Sheet is its inventory. Code: `server/inventory/shop.ts`, `server/inventory/stripe.ts`, and prices in `shared/shop.ts`.
 
 - **Turning it on**: connect the sheet on `/#/finder`, then set `STRIPE_SECRET_KEY`. Until then the site doesn't link to the shop and checkout is off, but the page can be previewed. No webhook is needed: open checkouts are checked every minute and when the buyer returns.
-- **Prices** come from the sheet's **Weight (lb)** column: under 1 lb $3, 1 to 3 lb $4, heavier $5. A blank weight is guessed from the format. **Photo** is an https picture address; without one the page draws a cover.
+- **Prices** come from the sheet's **Weight (lb)** column: under 1 lb $3, 1 to 3 lb $4, heavier $5. A blank weight is guessed from the format. **Photo** is an https picture address; without one, or when the address has no picture, the book shows only in search results. The server keeps small copies of the pictures in `shop-covers` beside the database (`server/inventory/covers.ts`).
+- **Departments** (`client/src/lib/shop.ts`) come from the sheet's Theme and Subjects columns. The front page picks different books each day.
 - **Shipping** is the USPS Media Mail price for the order's weight, and free from $30. Update `shippingFor` when USPS changes prices.
 - **Not for sale**: books whose Notes say to check or look up their value, check for a signature, or sell them together. Clear the note to sell one. Notes about wear show to buyers; other notes never do.
 - **One copy, one buyer**: starting a checkout holds its books for about 30 minutes. A paid order moves them to the sheet's **Sold** tab. If a held book is sold somewhere else meanwhile, the order email says which to refund.
