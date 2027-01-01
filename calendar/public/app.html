@@ -7,6 +7,9 @@
 <section id="home"><button id="frame" aria-label="Open photos"></button><div id="agenda"></div><div id="todo"></div></section>
 <section id="calendar" hidden><div class="head" id="ctl"></div><div id="grid"></div></section>
 <section id="chores" hidden><div class="head"><h1>Chores</h1><button class="btn" data-a="addChore">Add chore</button></div><div id="board"></div></section>
+<section id="habits" hidden><div class="head"><h1>Habits and goals</h1><button class="btn q" data-a="addGoal">Add goal</button><button class="btn" data-a="addHabit">Add habit</button></div><div id="hb"></div></section>
+<section id="food" hidden><div id="plan"></div><div id="shop"><div class="head"><h1>Groceries</h1><button class="btn q" data-a="clearGot" id="clr">Clear checked</button></div><form id="gadd"><input id="gnew" aria-label="Add groceries" placeholder="Milk, eggs, bread" autocomplete="off" maxlength="400" enterkeyhint="done"><button class="btn">Add</button></form><div id="glist"></div></div></section>
+<section id="budget" hidden><div class="head" id="bh"></div><div id="bb"></div></section>
 <section id="photos" hidden><div id="reel" tabindex="0" aria-label="Photos"></div><div id="pc"></div>
 <div id="pb"><button class="round" data-a="prev" aria-label="Previous photo"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button class="round" data-a="next" aria-label="Next photo"><svg class="i" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><div id="th"></div><button class="btn" data-a="delPhoto" id="delp">Delete</button><label class="btn" for="up">Add photos</label><input type="file" id="up" accept="image/*" multiple style="position:absolute;opacity:0;width:1px;height:1px"><button class="btn" data-a="play">Play as photo frame</button></div></section>
 </main>

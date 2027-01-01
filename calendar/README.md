@@ -1,6 +1,6 @@
 # Private calendar
 
-A calendar, chore board and photo frame for two people, for a wall screen and phones. It has its own sign-in and its own address, and is off until you turn it on.
+A calendar, chore board, habit and goal tracker, dinner plan, grocery list, countdowns, simple budget and photo frame for two people, for a wall screen and phones. It has its own sign-in and its own address, and is off until you turn it on.
 
 It runs as a separate process started by `server/privateCalendar.ts`. It gets none of the site's keys except the Google service account, and its data stays in `calendar/` next to the site's database on the Render disk. Photos stop at 300 MB, or sooner if the disk gets low.
 

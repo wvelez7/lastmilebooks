@@ -60,6 +60,39 @@ test('a change reaches the other person live', async () => {
   await call(sam, 'POST', '/api/chores', { title: 'Dishes', who: 2, days: [1, 5] }); const next = new TextDecoder().decode((await rd.read()).value); assert.notEqual(first, next); a.abort();
   const c = (await look(ann)).chores[0], day = new Date().toISOString().slice(0, 10); await call(ann, 'POST', '/api/done', { chore: c.id, day, who: 1 }); assert.equal((await look()).chores[0].done[day], 1); await call(sam, 'POST', '/api/done', { chore: c.id, day, who: null }); assert.deepEqual((await look()).chores[0].done, {});
 });
+test('habits: ticks for each person, and runs', async () => {
+  const t = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), ago = n => { const d = new Date(t + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); }, get = async x => (await look()).habits.find(h => h.title === x);
+  assert.equal((await call(sam, 'POST', '/api/habits', { title: 'Read', who: 2, per: 8 })).s, 400); await call(sam, 'POST', '/api/habits', { title: 'Read', who: 2, per: 7 }); await call(sam, 'POST', '/api/habits', { title: 'Run', who: 0, per: 2 });
+  const read = (await get('Read')).id, runs = (await get('Run')).id, tick = (habit, n, who, on = true) => call(sam, 'POST', '/api/kept', { habit, day: ago(n), who, on });
+  for (const n of [1, 2, 3, 5]) await tick(read, n, 0); let h = await get('Read'); assert.deepEqual(h.run, [3, 0]); assert.deepEqual(h.done[1], []);
+  await tick(read, 0, 0); await tick(read, 0, 0); await tick(read, 0, 1); assert.deepEqual((await get('Read')).run, [4, 1]); await tick(read, 0, 0, false); assert.deepEqual((await get('Read')).run, [3, 1]);
+  const d = new Date(t + 'T12:00:00Z').getUTCDay(); for (const n of [d + 1, d + 2, d + 8, d + 9, d + 15]) await tick(runs, n, 0); assert.equal((await get('Run')).run[0], 2);
+  assert.equal((await tick(runs, 0, 1)).s, 400); assert.equal((await tick(read, -3, 0)).s, 400); assert.equal((await tick('nope', 0, 0)).s, 404);
+  await call(sam, 'DELETE', '/api/habits/' + runs); assert.equal(await get('Run'), undefined);
+});
+test('goals count up and stop at the target', async () => {
+  const G = { title: 'Books', who: 1, target: 2, n: 0, unit: 'books', due: '2027-12-31' }, get = async () => (await look()).goals[0];
+  for (const bad of [{ target: 0 }, { n: 3 }, { due: 'soon' }, { title: ' ' }, { target: 1.5 }]) assert.equal((await call(sam, 'POST', '/api/goals', { ...G, ...bad })).s, 400);
+  await call(sam, 'POST', '/api/goals', G); const goal = (await get()).id, step = by => call(ann, 'POST', '/api/step', { goal, by }); await step(-1); assert.equal((await get()).n, 0); for (let i = 0; i < 3; i++) await step(1); assert.equal((await get()).n, 2); assert.equal((await step(5)).s, 400);
+  await call(sam, 'POST', '/api/goals', { ...G, id: goal, target: 10, n: 4, due: '' }); const g = await get(); assert.deepEqual([g.target, g.n, g.due], [10, 4, '']);
+});
+test('dinners and groceries', async () => {
+  const t = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), list = async () => (await look(ann)).groceries.map(g => g.title + (g.got ? '*' : ''));
+  assert.equal((await call(sam, 'POST', '/api/meals', { day: 'soon', title: 'x' })).s, 400); assert.equal((await call(sam, 'POST', '/api/meals', { day: t, title: 'Lost', buy: [''] })).s, 400); assert.deepEqual((await look()).meals, {});
+  await call(sam, 'POST', '/api/meals', { day: t, title: 'Tacos', buy: ['Beef', 'Salsa'] }); assert.equal((await look(ann)).meals[t], 'Tacos'); assert.deepEqual(await list(), ['Beef', 'Salsa']);
+  const beef = (await look()).groceries[0].id; await call(ann, 'POST', '/api/got', { id: beef, got: 1 }); assert.deepEqual(await list(), ['Beef*', 'Salsa']); await call(ann, 'POST', '/api/groceries', { add: ['beef', 'SALSA', 'Milk'] }); assert.deepEqual(await list(), ['Beef', 'Salsa', 'Milk']);
+  await call(ann, 'POST', '/api/groceries', { id: beef, title: 'Chicken' }); await call(ann, 'POST', '/api/got', { id: beef, got: 1 }); await call(sam, 'POST', '/api/groceries/clear', {}); assert.deepEqual(await list(), ['Salsa', 'Milk']); assert.equal((await call(sam, 'POST', '/api/got', { id: beef, got: 1 })).s, 404);
+  await call(sam, 'POST', '/api/meals', { day: t, title: '' }); assert.deepEqual((await look()).meals, {});
+});
+test('countdowns and the budget', async () => {
+  const t = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), m = async x => (await call(ann, 'GET', R + '&month=' + x)).j;
+  assert.equal((await call(sam, 'POST', '/api/countdowns', { title: 'x', day: '' })).s, 400); await call(sam, 'POST', '/api/countdowns', { title: 'Trip', day: t }); await call(sam, 'POST', '/api/countdowns', { title: 'Old', day: '2020-01-01' }); await call(sam, 'POST', '/api/countdowns', { title: 'Birthday', day: '1990-03-04', yearly: true });
+  let s = await look(); assert.deepEqual(s.countdowns.map(c => c.title).sort(), ['Birthday', 'Trip']); await call(sam, 'DELETE', '/api/countdowns/' + s.countdowns[0].id); assert.equal((await look()).countdowns.length, 1);
+  assert.equal(s.budgets, undefined); await call(sam, 'POST', '/api/budgets', { book: 0, title: 'Groceries', cents: 60000 }); const cat = (await m('2027-01')).budgets[0].id, spend = b => call(sam, 'POST', '/api/spending', { book: 0, cents: 4550, cat, note: 'Market', day: '2027-01-31', who: 2, ...b });
+  for (const bad of [{ cents: 0 }, { cents: 1.5 }, { day: '2027-02-30' }, { who: 3 }]) assert.equal((await spend(bad)).s, 400); assert.equal((await spend({ cat: 'nope' })).s, 404); assert.equal((await spend({ book: 1 })).s, 404); await spend({ book: 1, cat: null, cents: 700, day: t }); assert.deepEqual((await look()).money, [{ total: 60000, spent: 0 }, { total: 0, spent: 700 }]); await call(sam, 'DELETE', '/api/spending/' + (await m(t.slice(0, 7))).spending[0].id); await spend(); await spend({ day: '2027-02-01' });
+  s = await m('2027-01'); assert.deepEqual(s.spending.map(x => [x.cents, x.cat, x.day]), [[4550, cat, '2027-01-31']]); await spend({ id: s.spending[0].id, cents: 5000 }); assert.equal((await m('2027-01')).spending[0].cents, 5000); assert.equal((await call(sam, 'GET', R + '&month=x')).s, 400);
+  await call(sam, 'DELETE', '/api/budgets/' + cat); s = await m('2027-01'); assert.deepEqual([s.budgets.length, s.spending[0].cat], [0, null]);
+});
 test('photos are checked and private', async () => {
   assert.equal((await call(sam, 'POST', '/api/photos', Buffer.from('<script>'))).s, 400); assert.equal((await call(sam, 'POST', '/api/photos', Buffer.alloc(9e6, 255))).s, 413);
   const jpg = Buffer.concat([Buffer.from([255, 216, 255, 224]), Buffer.alloc(100)]); assert.equal((await call(sam, 'POST', '/api/photos', jpg)).s, 200); const p = (await look()).photos[0];
@@ -81,7 +114,7 @@ test('Google calendars', async () => {
   assert.equal((await call(sam, 'POST', '/api/events', { ...E, who: 0, date: '2027-01-13', old: old(by('s_1'), 'all') })).s, 400); await call(sam, 'POST', '/api/events', { ...E, who: 0, date: '2027-01-13', old: old(by('s_1'), 'one') }); assert.equal(last().e, 's_1');
   await call(sam, 'POST', '/api/events/delete', old(by('s_1'), 'one')); assert.deepEqual([last().m, last().e], ['DELETE', 's_1']); assert.equal((await call(sam, 'POST', '/api/events', { ...E, who: 0, old: old(by('gift'), 'one') })).s, 403);
 });
-test('data and sign-ins survive a restart', async () => { kid.kill(); await new Promise(r => kid.on('exit', r)); await boot(); const s = await look(); assert.equal(s.names[1], 'Ann'); assert.equal(s.chores.length, 1); });
+test('data and sign-ins survive a restart', async () => { kid.kill(); await new Promise(r => kid.on('exit', r)); await boot(); const s = await look(); assert.equal(s.names[1], 'Ann'); assert.equal(s.chores.length, 1); assert.deepEqual([s.habits.length, s.goals[0].n], [1, 4]); });
 test('names, passwords, signing out and guessing', async () => {
   const other = {}; await call(other, 'POST', '/api/login', { name: 'Sam', pass: 'long-password-1' }); assert.equal((await call(sam, 'POST', '/api/password', { now: 'bad', next: 'another-password' })).s, 403); assert.equal((await call(sam, 'POST', '/api/password', { now: 'long-password-1', next: 'another-password' })).s, 200);
   assert.equal((await call(other, 'GET', R)).s, 401); assert.equal((await call(sam, 'GET', R)).s, 200); await call(sam, 'POST', '/api/settings', { ...person, names: ['Samuel', 'Sam'] }); assert.equal((await call({}, 'POST', '/api/login', { name: 'samuel', pass: 'another-password' })).s, 200);
