@@ -348,6 +348,7 @@ export default function Finder() {
               {reading ? "Reading photo…" : "Photo of sold books"}
             </Button>
           )}
+          {data?.uploadedAt && <Button asChild variant="outline" className="min-h-11"><a href="/#/live" target="_blank" rel="noreferrer">Stream display</a></Button>}
           {data?.sheet.url ? (
             <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void run(async () => { try { await adminApi("POST", "/api/finder/sync"); } finally { await load(); } }, "Synced")}>Sync now</Button>
           ) : data?.uploadedAt ? (

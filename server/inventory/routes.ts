@@ -24,6 +24,7 @@ import * as supplies from "./supplies";
 import * as finder from "./finder";
 import * as finderSheet from "./finderSheet";
 import { photoReady, readPhoto } from "./finderPhoto";
+import { streamGenres } from "@shared/stream";
 import { connectSchema, photoSchema, sellSchema, sizeSchema } from "@shared/finder";
 import * as whatnot from "./whatnot";
 import * as whatnotListings from "./whatnotListings";
@@ -835,6 +836,9 @@ export function registerInventoryRoutes(app: Express) {
     }
   };
   const syncQuietly = () => finderSheet.syncSheet().catch(() => {}); // kept and retried; the page shows the problem
+
+  // The stream display (/#/live) has no sign-in, so it gets genres, authors and counts only.
+  app.get("/api/stream", finderRoute(() => ({ genres: streamGenres(finder.finderData().books) })));
 
   app.get("/api/finder", requireAdmin, finderRoute(() => ({ ...finder.finderData(), sheet: finderSheet.sheetStatus(), photos: photoReady() })));
 
