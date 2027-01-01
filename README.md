@@ -153,6 +153,8 @@ Public pages at `/shop`; old `/#/shop` links still work. It sells the book finde
 
 **Pinterest**: `server/inventory/pins.ts` makes one pin a day, ten days ahead: a picture of a bundle, of six books from a department, or one of our own photos. `/shop/pins/upcoming.json` lists them for scheduling in Buffer. `/shop/pins/<board>.xml` feeds do the same job through Pinterest's own auto-publish; use one or the other, or pins post twice. `BOARDS` and `WEEK` in that file set the boards and their order.
 
+Shop visitors are counted in `shop_visits` (`server/inventory/visits.ts`), one row per person per day with what sent them, and shown on the Dashboard. There is no cookie and no internet address is stored. Known bots, people who never touch the page, and any device that has signed in to the admin pages are left out. Tag links you share with `?utm_source=name` to see them by name.
+
 The "Get new arrivals" form keeps addresses in `shop_subscribers`. The Dashboard shows the count and downloads the list. Nothing sends email to it yet; any email must carry the person's unsubscribe link, which is in the download, and our mailing address.
 
 When the server starts it makes the product and delivery method shop orders use in Veeqo, and logs `[shop] Veeqo is ready for website orders` or what went wrong. Labels for shop orders can be bought on the Orders page or in Veeqo; ones bought in Veeqo are found within ten minutes, and the buyer is emailed the tracking number.

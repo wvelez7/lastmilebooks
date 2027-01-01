@@ -119,6 +119,16 @@ const email = z.string().trim().toLowerCase().max(254).email();
 export const signupSchema = z.object({ email, website: z.string().max(500).optional() });
 export const unsubscribeSchema = z.union([z.object({ token: z.string().min(10).max(100) }), z.object({ email })]);
 
+// What sent a visitor: a link's utm_source, or the site they came from.
+export const visitSchema = z.object({ source: z.string().max(60).transform((s) => s.toLowerCase().replace(/[^a-z0-9._ -]/g, "").trim() || "direct") });
+export interface VisitCounts {
+  started: string;
+  today: number;
+  week: number;
+  month: number;
+  sources: { source: string; visitors: number }[];
+}
+
 export type ShopOrderStatus = "open" | "paid" | "expired";
 export interface ShopOrderView {
   status: ShopOrderStatus;
