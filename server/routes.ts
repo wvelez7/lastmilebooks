@@ -12,6 +12,7 @@ import {
 import { registerInventoryRoutes } from "./inventory/routes";
 import { startInventorySync } from "./inventory/sync";
 import { startFinderSync } from "./inventory/finderSheet";
+import { startShopLabels } from "./inventory/labels";
 import { registerShopRoutes, startShop } from "./inventory/shop";
 import { startWhatnotShows } from "./inventory/whatnotListings";
 import { startListingRefresh } from "./inventory/listings";
@@ -133,6 +134,7 @@ export async function registerRoutes(
   startFinderSync();
   registerShopRoutes(app);
   startShop();
+  startShopLabels();
   startWhatnotShows();
   startListingRefresh();
   startRepricer();

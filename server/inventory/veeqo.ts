@@ -74,7 +74,7 @@ async function call(method: string, path: string, body?: unknown, key = apiKey()
     if (res.ok) return res;
     const said = errorText(await res.text().catch(() => ""));
     if (res.status === 401) throw new VeeqoError("Veeqo didn't accept the key. Make a new one in Veeqo and paste it here", 401);
-    if (res.status === 403) throw new VeeqoError("Veeqo doesn't let this key do that. Check the user it belongs to in Veeqo", 403);
+    if (res.status === 403) throw new VeeqoError(said ? `Veeqo won't allow that: ${said}` : "Veeqo doesn't let this key do that. Check your plan and the user the key belongs to in Veeqo", 403);
     throw new VeeqoError(said ? `Veeqo: ${said}` : `Veeqo had a problem (${res.status})`, res.status, res.status >= 500);
   }
 }
@@ -266,10 +266,21 @@ async function shopProduct(): Promise<number> {
     })]);
     if (!id) throw new VeeqoError("Veeqo's answer couldn't be read", 200);
   }
-  for (const w of await json<{ id: number }[]>("GET", "/warehouses?page_size=100")) {
+  // Never Amazon's own warehouse: an order sent there can't get a label here.
+  const places = (await json<{ id: number; name: string | null }[]>("GET", "/warehouses?page_size=100")).filter((w) => !/\bfba\b/i.test(w.name ?? ""));
+  if (!places.length) throw new VeeqoError("Veeqo has no location of your own to ship from. Add one in Veeqo under Settings, Locations", 200);
+  for (const w of places) {
     await json("PUT", `/sellables/${id}/warehouses/${w.id}/stock_entry`, { stock_entry: { physical_stock_level: 0, infinite: true } });
   }
   return id;
+}
+
+// Makes what every shop order needs before the first one comes in, so a problem
+// with the key or the plan shows up now and not on a customer's order.
+export async function prepareShop(): Promise<void> {
+  await directStore();
+  await mediaMail();
+  await shopProduct();
 }
 
 async function customer(o: ShopOrderForVeeqo, address: object): Promise<number> {
