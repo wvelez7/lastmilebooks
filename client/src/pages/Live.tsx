@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { nextPart, SHOWS } from "@shared/stream";
-import type { ShowSlug, StreamAuthor, StreamData, StreamGenre } from "@shared/stream";
+import type { ShowSlug, StreamData, StreamGenre, StreamRow } from "@shared/stream";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 // Each show has its own address (/#/live/history).
 
 const COLORS = ["#1f4d2e", "#1d3461", "#7a1f2b", "#0f5257", "#4b2354", "#7d3410"];
-const SPEEDS = { Slow: 0.02, Normal: 0.032, Fast: 0.055 }; // screen heights a second
+const SPEEDS = { Slow: 0.03, Normal: 0.045, Fast: 0.07 }; // screen heights a second
 type Speed = keyof typeof SPEEDS;
 const REST = 3500; // ms to read the first and last screens
 
@@ -50,7 +50,73 @@ function useAwake() {
   }, []);
 }
 
-interface Turn { n: number; genre: string; color: string; authors: StreamAuthor[] }
+// The countdown. Its end time is saved, so a reload doesn't restart it.
+const MINUTES = 30;
+const TIMER_KEY = "lmb_stream_timer";
+function timerEnd(fresh: boolean): number {
+  const full = Date.now() + MINUTES * 60_000;
+  try {
+    const saved = Number(localStorage.getItem(TIMER_KEY));
+    if (!fresh && saved > Date.now() && saved <= full) return saved;
+    localStorage.setItem(TIMER_KEY, String(full));
+  } catch { /* private window: it lasts until the page closes */ }
+  return full;
+}
+
+function Timer({ end, onReset }: { end: number; onReset: () => void }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 250);
+    return () => clearInterval(t);
+  }, []);
+  const left = Math.min(MINUTES * 60, Math.max(0, Math.ceil((end - Date.now()) / 1000)));
+  return (
+    <button
+      type="button"
+      aria-label="Reset the timer"
+      onClick={(e) => {
+        e.stopPropagation(); // the rest of the screen opens the settings
+        onReset();
+      }}
+      className={`ml-[5vw] mt-[2vh] min-h-11 shrink-0 self-start rounded-[0.2em] px-[0.35em] text-[min(13vw,7vh)] font-bold leading-[1.3] tabular-nums landscape:absolute landscape:left-0 landscape:top-0 landscape:z-10 landscape:mt-[3vh] landscape:text-[min(6vw,12vh)] ${left === 0 ? "animate-pulse bg-[#ffd873] text-black" : "bg-black/35"}`}
+    >
+      {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
+    </button>
+  );
+}
+
+interface Turn { n: number; genre: string; color: string; rows: StreamRow[] }
+
+function Cover({ src }: { src: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) return null;
+  // One shape for all, so nothing moves when a picture arrives.
+  return <img src={src} alt="" onError={() => setBroken(true)} className="aspect-[2/3] h-[min(21vh,42vw)] shrink-0 rounded-[0.1em] bg-black/20 object-cover shadow-lg shadow-black/40 landscape:h-[min(36vh,24vw)]" />;
+}
+
+function Row({ row, flip }: { row: StreamRow; flip: boolean }) {
+  const words = row.name ? (
+    <div className="min-w-0">
+      <p className="font-bold">{row.name}</p>
+      {row.titles.map((t) => <p key={t} className="mt-[0.15em] pl-[0.6em] -indent-[0.6em] text-[0.72em] text-[#ffe3a0]">{t}</p>)}
+    </div>
+  ) : (
+    <p className="min-w-0 font-bold">{row.titles[0]}</p>
+  );
+  const covers = row.covers.map((c) => <Cover key={c} src={c} />);
+  return (
+    <li className="pb-[0.7em] text-[min(7.6vw,6.5vh)] leading-[1.15] [overflow-wrap:anywhere] landscape:text-[min(4.4vw,8.5vh)]">
+      {covers.length === 1 ? (
+        <div className={`flex items-center gap-[0.6em] ${flip ? "flex-row-reverse justify-end" : ""}`}>{covers}{words}</div>
+      ) : (
+        <>
+          {words}
+          {covers.length > 0 && <div className="mt-[0.4em] flex gap-[0.4em]">{covers}</div>}
+        </>
+      )}
+    </li>
+  );
+}
 
 function Authors({ turn, speed, paused, onDone }: { turn: Turn; speed: number; paused: boolean; onDone: () => void }) {
   const frame = useRef<HTMLDivElement>(null);
@@ -67,7 +133,7 @@ function Authors({ turn, speed, paused, onDone }: { turn: Turn; speed: number; p
       const [box, ul] = [frame.current!, list.current!];
       const far = Math.max(0, ul.offsetHeight - box.clientHeight);
       const travel = (far / (window.innerHeight * speed)) * 1000;
-      const rest = far > 0 ? REST : REST + turn.authors.length * 700; // it all fits, so give time to read it
+      const rest = far > 0 ? REST : REST + turn.rows.length * 700; // it all fits, so give time to read it
       const total = travel + rest * 2;
       const to = `translateY(${-far}px)`;
       const a = ul.animate(
@@ -96,18 +162,7 @@ function Authors({ turn, speed, paused, onDone }: { turn: Turn; speed: number; p
   return (
     <div ref={frame} className="min-h-0 flex-1 overflow-hidden">
       <ul ref={list} className="py-[1vh]">
-        {turn.authors.map((a) => (
-          <li key={`${a.name}|${a.titles[0]}`} className="pb-[0.5em] text-[min(7.6vw,6.5vh)] leading-[1.15] [overflow-wrap:anywhere] landscape:text-[min(4.4vw,8.5vh)]">
-            {a.name ? (
-              <>
-                <p className="font-bold">{a.name}</p>
-                {a.titles.map((t) => <p key={t} className="mt-[0.15em] pl-[0.6em] -indent-[0.6em] text-[0.72em] text-[#ffe3a0]">{t}</p>)}
-              </>
-            ) : (
-              <p className="font-bold">{a.titles[0]}</p>
-            )}
-          </li>
-        ))}
+        {turn.rows.map((r, i) => <Row key={`${r.name}|${r.titles[0]}`} row={r} flip={i % 4 === 2} />)}
       </ul>
     </div>
   );
@@ -147,7 +202,7 @@ export default function Live() {
       localStorage.setItem(SAVED_KEY, JSON.stringify(s));
     } catch { /* private window: it lasts until the page closes */ }
   };
-  if (!show) return <ShowPicker genres={data?.genres} saved={saved} onPick={(slug) => go(`/live/${slug}`)} />;
+  if (!show) return <ShowPicker genres={data?.genres} saved={saved} onPick={(slug) => { timerEnd(true); go(`/live/${slug}`); }} />;
   // Keyed, so each show starts from its own beginning.
   return <Display key={show.slug} show={show} data={data} isError={isError} saved={saved} save={save} go={go} />;
 }
@@ -158,6 +213,7 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
   const [turn, setTurn] = useState<Turn | null>(null);
   const [paused, setPaused] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [end, setEnd] = useState(() => timerEnd(false));
   const [hint, setHint] = useState(true);
   const places = useRef(new Map<string, number>()); // how far down each genre's list it has got
 
@@ -169,9 +225,9 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
     if (on.length === 0) return setTurn(null);
     const was = all.findIndex((g) => g.name === turn?.genre);
     const genre = on.find((g) => all.indexOf(g) > was) ?? on[0];
-    const { authors, next } = nextPart(genre.authors, places.current.get(genre.name) ?? 0);
+    const { rows, next } = nextPart(genre.authors, places.current.get(genre.name) ?? 0);
     places.current.set(genre.name, next);
-    setTurn({ n: (turn?.n ?? 0) + 1, genre: genre.name, color: COLORS[all.indexOf(genre) % COLORS.length], authors });
+    setTurn({ n: (turn?.n ?? 0) + 1, genre: genre.name, color: COLORS[all.indexOf(genre) % COLORS.length], rows });
   };
 
   const showing = turn !== null && on.some((g) => g.name === turn.genre);
@@ -193,6 +249,7 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
         style={{ backgroundColor: turn?.color ?? COLORS[0], paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
         onClick={() => setSettings(true)}
       >
+        <Timer end={end} onReset={() => setEnd(timerEnd(true))} />
         {turn ? (
           <div key={turn.n} className="flex min-h-0 flex-1 animate-in flex-col gap-[2vh] px-[5vw] pt-[3vh] duration-700 fade-in landscape:flex-row landscape:gap-[4vw]">
             <header className="shrink-0 border-b-4 border-[#ffd873] pb-[2vh] landscape:flex landscape:w-[38%] landscape:flex-col landscape:justify-center landscape:border-b-0 landscape:border-r-4 landscape:pr-[3vw]">
@@ -223,6 +280,7 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
           <div className="flex flex-wrap gap-2">
             <Button className="min-h-11" variant="outline" onClick={() => go("/live")}>Change show</Button>
             <Button className="min-h-11" onClick={() => { setPaused(!paused); setSettings(false); }}>{paused ? "Start scrolling" : "Pause scrolling"}</Button>
+            <Button variant="outline" className="min-h-11" onClick={() => { setEnd(timerEnd(true)); setSettings(false); }}>Reset timer</Button>
             {document.fullscreenEnabled && <Button variant="outline" className="min-h-11" onClick={() => { fullScreen(); setSettings(false); }}>{document.fullscreenElement ? "Leave full screen" : "Full screen"}</Button>}
           </div>
           <div className="space-y-2">

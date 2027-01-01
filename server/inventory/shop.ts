@@ -7,7 +7,7 @@ import type { ShopBook, ShopOrderStatus, ShopOrderView } from "@shared/shop";
 import type { BookSize } from "@shared/finder";
 import { sendCustomerEmail, sendTeamAlert } from "../email";
 import { sqlite } from "../storage";
-import { coverKey, hasNoPicture, savedCover, saveSome, squareCover } from "./covers";
+import { coverKey, findBlank, hasNoPicture, savedCover, saveSome, squareCover } from "./covers";
 import { sellBooks } from "./finder";
 import { syncSheet } from "./finderSheet";
 import { inventoryStore } from "./store";
@@ -395,6 +395,7 @@ export function startShop(): void {
     try {
       const rows = sqlite.prepare("SELECT photo FROM garage_books WHERE listed > sold AND photo <> '' ORDER BY id").all() as { photo: string }[];
       await saveSome(rows.map((r) => r.photo), 15);
+      await findBlank(rows.map((r) => r.photo), 200);
     } catch (e) {
       console.error("[covers]", e);
     } finally {
