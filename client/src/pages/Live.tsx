@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, MutableRefObject, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
 import { useLocation, useParams } from "wouter";
 import { nextPart, SHOWS } from "@shared/stream";
 import type { ShowSlug, StreamData, StreamGenre, StreamRow } from "@shared/stream";
@@ -102,23 +103,41 @@ function Timer({ end, onReset }: { end: number; onReset: () => void }) {
 
 interface Turn { n: number; genre: string; color: TvColor; rows: StreamRow[] }
 
-function Authors({ turn, speed, paused, onDone }: { turn: Turn; speed: number; paused: boolean; onDone: () => void }) {
+// Moves the list by hand, and answers with how much of the move was past its top or bottom.
+type Mover = (px: number) => number;
+// "auto" opens with the title screen. By hand, the list opens at the edge it was entered from.
+type Entry = "auto" | "top" | "bottom";
+
+interface AuthorsProps { turn: Turn; entry: Entry; speed: number; paused: boolean; mover: MutableRefObject<Mover | null>; onDone: () => void }
+
+function Authors({ turn, entry, speed, paused, mover, onDone }: AuthorsProps) {
   const frame = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const moving = useRef<Animation>();
+  const at = useRef<number | null>(entry === "auto" ? null : entry === "top" ? 0 : Infinity); // px down the list; null until it first moves
   const done = useRef(onDone);
   done.current = onDone;
   const stopped = useRef(paused);
   stopped.current = paused;
 
   useLayoutEffect(() => {
+    let [far, first, travel] = [0, 0, 0];
+    const place = (px: number) => {
+      at.current = px;
+      moving.current!.currentTime = first + (far > 0 ? (Math.min(px, far) / far) * travel : 0);
+    };
+    const look = () => {
+      const t = Number(moving.current?.currentTime ?? 0);
+      if (far > 0 && t > first) at.current = Math.min(1, (t - first) / travel) * far;
+    };
     const start = () => {
+      look();
       moving.current?.cancel();
       const [box, ul] = [frame.current!, list.current!];
-      const far = Math.max(0, ul.offsetHeight - box.clientHeight);
-      const travel = (far / (window.innerHeight * speed)) * 1000;
+      far = Math.max(0, ul.offsetHeight - box.clientHeight);
+      travel = (far / (window.innerHeight * speed)) * 1000;
       const rest = far > 0 ? REST : REST + turn.rows.length * 700; // it all fits, so give time to read it
-      const first = rest + INTRO_MS; // the title screen covers the list at the start
+      first = rest + INTRO_MS; // the title screen covers the list at the start
       const total = first + travel + rest;
       const to = `translateY(${-far}px)`;
       const a = ul.animate(
@@ -128,14 +147,26 @@ function Authors({ turn, speed, paused, onDone }: { turn: Turn; speed: number; p
       a.onfinish = () => done.current();
       if (stopped.current) a.pause();
       moving.current = a;
+      if (at.current !== null) place(at.current);
     };
     // Also runs once at the start, and again when the tablet is turned or the font arrives.
+    start();
     const sizes = new ResizeObserver(start);
     sizes.observe(frame.current!);
     sizes.observe(list.current!);
+    mover.current = (px) => {
+      look();
+      const want = Math.min(at.current ?? 0, far) + px;
+      const got = Math.max(0, Math.min(far, want));
+      place(got);
+      return want - got;
+    };
     return () => {
+      look();
       sizes.disconnect();
       moving.current?.cancel();
+      moving.current = undefined;
+      mover.current = null;
     };
   }, [turn, speed]);
 
@@ -235,10 +266,110 @@ export default function Live() {
 }
 
 interface DisplayProps { show: (typeof SHOWS)[number]; data: StreamData | undefined; isError: boolean; saved: Saved; save: (s: Saved) => void; go: (to: string) => void }
+const HOLD_MS = 30_000; // after a scroll by hand, how long before it moves by itself again
+const GLIDE_MS = 325; // how fast a flick slows down
+
+// Swipe, drag, mouse wheel and arrow keys. Going past the top or bottom calls onEdge, which
+// answers whether there was another category to go to.
+function useHand(off: boolean, onEdge: (way: -1 | 1) => boolean) {
+  const [held, setHeld] = useState(false);
+  const mover = useRef<Mover | null>(null);
+  const hand = useRef({ timer: 0, frame: 0, past: 0, y: null as number | null, time: 0, speed: 0, dragged: false }).current;
+  const edge = useRef(onEdge);
+  edge.current = onEdge;
+
+  const release = () => {
+    clearTimeout(hand.timer);
+    cancelAnimationFrame(hand.frame);
+    setHeld(false);
+  };
+  const push = (px: number) => {
+    clearTimeout(hand.timer);
+    hand.timer = window.setTimeout(release, HOLD_MS);
+    setHeld(true);
+    if (!mover.current) return; // the next category is on its way in
+    const extra = mover.current(px);
+    hand.past = extra === 0 ? 0 : hand.past + extra;
+    if (Math.abs(hand.past) < 60) return;
+    const way = hand.past < 0 ? -1 : 1;
+    hand.past = 0;
+    if (edge.current(way)) mover.current = null;
+  };
+  const glide = (speed: number) => {
+    cancelAnimationFrame(hand.frame);
+    let last = performance.now();
+    const step = (now: number) => {
+      const ms = Math.max(0, now - last);
+      last = now;
+      push(speed * ms);
+      speed *= Math.exp(-ms / GLIDE_MS);
+      if (Math.abs(speed) > 0.02) hand.frame = requestAnimationFrame(step);
+    };
+    hand.frame = requestAnimationFrame(step);
+  };
+
+  useEffect(() => {
+    if (off) return;
+    const key = (e: KeyboardEvent) => {
+      const screens = ({ ArrowUp: -0.35, ArrowDown: 0.35, PageUp: -0.8, PageDown: 0.8 } as Record<string, number>)[e.key];
+      if (!screens) return;
+      e.preventDefault();
+      glide((screens * window.innerHeight) / GLIDE_MS);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [off]);
+  useEffect(() => () => {
+    clearTimeout(hand.timer);
+    cancelAnimationFrame(hand.frame);
+  }, []);
+
+  const drop = () => {
+    if (hand.y !== null && hand.dragged && performance.now() - hand.time < 80) glide(hand.speed);
+    hand.y = null;
+  };
+  const events = {
+    onPointerDown: (e: ReactPointerEvent) => {
+      if (!e.isPrimary || e.button !== 0) return;
+      cancelAnimationFrame(hand.frame);
+      Object.assign(hand, { y: e.clientY, time: performance.now(), speed: 0, dragged: false });
+    },
+    onPointerMove: (e: ReactPointerEvent) => {
+      if (hand.y === null || !e.isPrimary) return;
+      const px = hand.y - e.clientY;
+      if (!hand.dragged) {
+        if (Math.abs(px) < 8) return; // still a tap
+        hand.dragged = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+      const now = performance.now();
+      hand.speed = hand.speed * 0.6 + (px / Math.max(1, now - hand.time)) * 0.4;
+      hand.y = e.clientY;
+      hand.time = now;
+      push(px);
+    },
+    onPointerUp: drop,
+    onPointerCancel: drop,
+    onWheel: (e: ReactWheelEvent) => {
+      cancelAnimationFrame(hand.frame);
+      if (e.deltaY !== 0) push(e.deltaMode === 0 ? e.deltaY : e.deltaY * 30);
+    },
+    // Letting go after a drag isn't a tap, so it doesn't open the settings.
+    onClickCapture: (e: ReactMouseEvent) => {
+      if (hand.dragged) e.stopPropagation();
+      hand.dragged = false;
+    },
+    onDragStart: (e: ReactDragEvent) => e.preventDefault(),
+  };
+  return { held, release, mover, events };
+}
+
+const KEEP = 8; // categories to scroll back through
+
 function Display({ show, data, isError, saved, save, go }: DisplayProps) {
   useAwake();
-  const [turn, setTurn] = useState<Turn | null>(null);
-  const [paused, setPaused] = useState(false);
+  const [{ turns, at, entry }, setView] = useState<{ turns: Turn[]; at: number; entry: Entry }>({ turns: [], at: 0, entry: "auto" });
+  const turn: Turn | null = turns[at] ?? null;
   const [settings, setSettings] = useState(false);
   const [end, setEnd] = useState(() => timerEnd(false));
   const [hint, setHint] = useState(true);
@@ -249,14 +380,36 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
   const on = all.filter((g) => inShow(g, show.slug, saved));
 
   // A sale shows up when its genre next comes round, so names never jump while being read.
-  const advance = () => {
-    if (on.length === 0) return setTurn(null);
-    const was = all.findIndex((g) => g.name === turn?.genre);
+  const advance = (entry: Entry = "auto") => {
+    if (on.length === 0) return setView({ turns: [], at: 0, entry });
+    // After scrolling back, go through the same ones again before anything new.
+    const later = turns.findIndex((t, i) => i > at && on.some((g) => g.name === t.genre));
+    if (later > 0) return setView({ turns, at: later, entry });
+    const last = turns[turns.length - 1];
+    const was = all.findIndex((g) => g.name === last?.genre);
     const genre = on.find((g) => all.indexOf(g) > was) ?? on[0];
     const { rows, next } = nextPart(genre.authors, places.current.get(genre.name) ?? 0, window.innerWidth > window.innerHeight ? WIDE_TURN : TALL_TURN);
     places.current.set(genre.name, next);
-    setTurn({ n: (turn?.n ?? 0) + 1, genre: genre.name, color: COLORS[all.indexOf(genre) % COLORS.length], rows });
+    const kept = [...turns, { n: (last?.n ?? 0) + 1, genre: genre.name, color: COLORS[all.indexOf(genre) % COLORS.length], rows }].slice(-KEEP);
+    setView({ turns: kept, at: kept.length - 1, entry });
   };
+  const back = () => {
+    for (let i = at - 1; i >= 0; i--) {
+      if (!on.some((g) => g.name === turns[i].genre)) continue;
+      setView({ turns, at: i, entry: "bottom" });
+      return true;
+    }
+    return false;
+  };
+  const { held, release, mover, events } = useHand(settings, (way) => {
+    if (way < 0) return back();
+    advance("top");
+    return true;
+  });
+  const [moved, setMoved] = useState(0); // the turn someone has scrolled, which needs no title screen
+  useEffect(() => {
+    if (held && turn) setMoved(turn.n);
+  }, [held, turn]);
 
   const showing = turn !== null && on.some((g) => g.name === turn.genre);
   useEffect(() => {
@@ -299,12 +452,12 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
           <Shipping thing={show.slug === "dvds" ? "DVDs" : "books"} />
         </aside>
 
-        <section className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: `radial-gradient(circle at 70% 10%, ${color.bright}, ${color.deep} 80%)` }}>
+        <section {...events} className="relative flex touch-none min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: `radial-gradient(circle at 70% 10%, ${color.bright}, ${color.deep} 80%)` }}>
           <div className="stream-sweep absolute -inset-y-1/4 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/10 to-transparent" aria-hidden />
           {turn ? (
             <div key={turn.n} className="relative flex min-h-0 flex-1 flex-col">
-              <Authors turn={turn} speed={SPEEDS[saved.speed]} paused={paused || settings} onDone={advance} />
-              <Intro genre={turn.genre} color={turn.color} covers={Array.from(new Set(turn.rows.flatMap((r) => r.titles.map((t) => t.cover)))).slice(0, 5)} />
+              <Authors turn={turn} entry={entry} speed={SPEEDS[saved.speed]} paused={held || settings} mover={mover} onDone={() => advance()} />
+              {entry === "auto" && !held && moved !== turn.n && <Intro genre={turn.genre} color={turn.color} covers={Array.from(new Set(turn.rows.flatMap((r) => r.titles.map((t) => t.cover)))).slice(0, 5)} />}
             </div>
           ) : (
             <p className="m-auto max-w-[80%] text-center text-[1.6em]">
@@ -312,11 +465,20 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
             </p>
           )}
         </section>
+        {held && (
+          <button
+            type="button"
+            className="absolute bottom-3 right-3 z-30 min-h-11 rounded-full bg-black/80 px-5 text-base font-semibold"
+            onClick={(e) => { e.stopPropagation(); release(); }}
+          >
+            Resume scrolling
+          </button>
+        )}
         <button
           type="button"
-          className={`absolute bottom-3 right-3 z-20 min-h-11 rounded-full bg-black/70 px-4 text-sm transition-opacity duration-700 focus-visible:opacity-100 ${hint ? "" : "opacity-0"}`}
+          className={`absolute bottom-3 right-3 z-20 min-h-11 rounded-full bg-black/70 px-4 text-sm transition-opacity duration-700 focus-visible:opacity-100 ${hint && !held ? "" : "opacity-0"}`}
         >
-          Tap for settings
+          Tap for settings, swipe to scroll
         </button>
       </main>
 
@@ -324,11 +486,10 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
         <DialogContent className="max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
           <DialogHeader className="text-left">
             <DialogTitle>{show.name}</DialogTitle>
-            <DialogDescription>It follows your inventory. Sold items drop off by themselves.</DialogDescription>
+            <DialogDescription>It follows your inventory. Sold items drop off by themselves. Swipe the books up or down to go back to one.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap gap-2">
             <Button className="min-h-11" variant="outline" onClick={() => go("/live")}>Change show</Button>
-            <Button className="min-h-11" onClick={() => { setPaused(!paused); setSettings(false); }}>{paused ? "Start scrolling" : "Pause scrolling"}</Button>
             <Button variant="outline" className="min-h-11" onClick={() => { setEnd(timerEnd(true)); setSettings(false); }}>Reset timer</Button>
             {document.fullscreenEnabled && <Button variant="outline" className="min-h-11" onClick={() => { fullScreen(); setSettings(false); }}>{document.fullscreenElement ? "Leave full screen" : "Full screen"}</Button>}
           </div>
