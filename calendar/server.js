@@ -20,6 +20,14 @@ CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS chores(id TEXT PRIMARY KEY, title TEXT NOT NULL, who INTEGER NOT NULL, days TEXT NOT NULL, pos INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS done(chore TEXT NOT NULL REFERENCES chores(id) ON DELETE CASCADE, day TEXT NOT NULL, who INTEGER NOT NULL, PRIMARY KEY(chore, day));
+CREATE TABLE IF NOT EXISTS habits(id TEXT PRIMARY KEY, title TEXT NOT NULL, who INTEGER NOT NULL, per INTEGER NOT NULL, pos INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS kept(habit TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE, day TEXT NOT NULL, who INTEGER NOT NULL, PRIMARY KEY(habit, who, day));
+CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY, title TEXT NOT NULL, who INTEGER NOT NULL, target INTEGER NOT NULL, n INTEGER NOT NULL, unit TEXT NOT NULL, due TEXT NOT NULL, pos INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS meals(day TEXT PRIMARY KEY, title TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS groceries(id TEXT PRIMARY KEY, title TEXT NOT NULL, got INTEGER NOT NULL, pos INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS countdowns(id TEXT PRIMARY KEY, title TEXT NOT NULL, day TEXT NOT NULL, yearly INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS budgets(id TEXT PRIMARY KEY, book INTEGER NOT NULL, title TEXT NOT NULL, cents INTEGER NOT NULL, pos INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS spending(id TEXT PRIMARY KEY, book INTEGER NOT NULL, cat TEXT REFERENCES budgets(id) ON DELETE SET NULL, cents INTEGER NOT NULL, note TEXT NOT NULL, day TEXT NOT NULL, who INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY, cap TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL);`);
 const all = (q, ...a) => db.prepare(q).all(...a), one = (q, ...a) => db.prepare(q).get(...a), run = (q, ...a) => db.prepare(q).run(...a);
 const id = () => crypto.randomBytes(9).toString('base64url'), sha = s => crypto.createHash('sha256').update(s).digest('hex');
@@ -104,16 +112,52 @@ async function dropEvent(o, c) {
   const x = getLocal(o.id); if (x.rep && o.scope !== 'all') putLocal(o.id, { ...x, skip: [...(x.skip || []), o.date] }); else run('DELETE FROM events WHERE id=?', String(o.id));
 }
 
+/* habits: per is how many days a week, and 7 means every day. A habit for both has separate ticks for each person. */
+const todayIn = tz => new Date().toLocaleDateString('en-CA', { timeZone: tz });
+// Days in a row for an everyday habit, otherwise weeks in a row that reached the target. Today, or this week, can't break a run until it is over.
+function streak(days, per, t) {
+  let n = 0;
+  if (per === 7) { for (let d = days.has(t) ? t : addDays(t, -1); days.has(d); d = addDays(d, -1)) n++; return n; }
+  const met = s => [0, 1, 2, 3, 4, 5, 6].filter(i => days.has(addDays(s, i))).length >= per, s = addDays(t, -dayOf(t));
+  if (met(s)) n++; for (let w = addDays(s, -7); met(w); w = addDays(w, -7)) n++; return n;
+}
+function habits(t) {
+  const since = addDays(t, -8);
+  return all('SELECT * FROM habits ORDER BY pos').map(h => {
+    const by = [0, 1].map(w => h.who === w || h.who === 2 ? new Set(all('SELECT day FROM kept WHERE habit=? AND who=?', h.id, w).map(x => x.day)) : null);
+    return { id: h.id, title: h.title, who: h.who, per: h.per, done: by.map(s => s ? [...s].filter(d => d >= since) : []), run: by.map(s => s ? streak(s, h.per, t) : 0) };
+  });
+}
+/* dinners and groceries */
+// Adding something already on the list doesn't list it twice, and puts it back if it was checked off.
+function addGroceries(list) {
+  need(Array.isArray(list) && list.length <= 50, 'That is too many at once.'); const l = list.map(x => text(x, 80, 'Each item'));
+  need(one('SELECT count(*) n FROM groceries').n + l.length <= 300, 'The list is full. Clear the checked items first.');
+  for (const x of l) { const had = all('SELECT id,title FROM groceries').find(y => y.title.toLowerCase() === x.toLowerCase()); if (had) run('UPDATE groceries SET got=0 WHERE id=?', had.id); else run('INSERT INTO groceries SELECT ?,?,0,coalesce(max(pos),0)+1 FROM groceries', id(), x); }
+}
+const saveMeal = db.transaction(b => { need(isDate(b.day), 'That day is not valid.'); const t = text(b.title, 120, 'Dinner', true); if (t) run('INSERT INTO meals VALUES(?,?) ON CONFLICT(day) DO UPDATE SET title=excluded.title', b.day, t); else run('DELETE FROM meals WHERE day=?', b.day); addGroceries(b.buy ?? []); });
 async function state(q, me) {
   const from = q.get('from'), to = q.get('to'); need(isDate(from) && isDate(to) && from <= to && span(from, to) < 100, 'Those dates are not valid.');
-  const c = conf(), g = await google.list(c.cals, from, to, c.tz);
+  const month = q.get('month') || ''; need(!month || isDate(month + '-01'), 'That month is not valid.');
+  const c = conf(), g = await google.list(c.cals, from, to, c.tz), t = todayIn(c.tz);
   const since = addDays(new Date().toISOString().slice(0, 10), -40), ticks = {};
   for (const d of all('SELECT * FROM done WHERE day>=?', since)) (ticks[d.chore] ||= {})[d.day] = d.who;
   return { ...c, version, me, google: google.email(), cals: g.cals, events: [...localEvents(from, to), ...g.events],
     chores: all('SELECT * FROM chores ORDER BY pos').map(x => ({ id: x.id, title: x.title, who: x.who, days: JSON.parse(x.days), done: ticks[x.id] || {} })),
+    habits: habits(t), goals: all('SELECT id,title,who,target,n,unit,due FROM goals ORDER BY pos'),
+    meals: Object.fromEntries(all('SELECT * FROM meals WHERE day>=? AND day<=?', addDays(t, -1), addDays(t, 14)).map(x => [x.day, x.title])), past: all('SELECT title FROM meals GROUP BY lower(title) ORDER BY max(day) DESC LIMIT 10').map(x => x.title), groceries: all('SELECT id,title,got FROM groceries ORDER BY pos'),
+    money: [0, 1].map(k => ({ total: one('SELECT coalesce(sum(cents),0) n FROM budgets WHERE book=?', k).n, spent: one('SELECT coalesce(sum(cents),0) n FROM spending WHERE book=? AND day>=? AND day<=?', k, t.slice(0, 8) + '01', t.slice(0, 8) + '31').n })), // 0 is the household, 1 the business
+    countdowns: all('SELECT id,title,day,yearly FROM countdowns WHERE yearly=1 OR day>=?', t), ...(month ? { month, budgets: all('SELECT id,book,title,cents FROM budgets ORDER BY pos'), spending: all('SELECT id,book,cat,cents,note,day,who FROM spending WHERE day>=? AND day<=? ORDER BY day DESC,at DESC', month + '-01', month + '-31') } : {}),
     photos: all('SELECT id,cap FROM photos ORDER BY at,id').map(p => ({ id: p.id, cap: p.cap, src: '/photo/' + p.id })) };
 }
 const choreIn = b => { need(Array.isArray(b.days) && b.days.length && b.days.every(d => Number.isInteger(d) && d >= 0 && d < 7), 'Pick at least one day.'); return [text(b.title, 120, 'The chore'), whole(b.who, 0, 2, 'Who'), JSON.stringify([...new Set(b.days)].sort())]; };
+const habitIn = b => [text(b.title, 120, 'The habit'), whole(b.who, 0, 2, 'Who'), whole(b.per, 1, 7, 'How often')];
+const goalIn = b => { const target = whole(b.target, 1, 1e7, 'The target'); need(b.due === '' || isDate(b.due), 'The date is not valid.'); return [text(b.title, 120, 'The goal'), whole(b.who, 0, 2, 'Who'), target, whole(b.n, 0, target, 'The amount done so far'), text(b.unit ?? '', 20, 'The unit', true), b.due]; };
+const upsert = (t, cols, v, i, gone) => { if (i) need(run(`UPDATE ${t} SET ${cols.map(c => c + '=?').join(',')} WHERE id=?`, ...v, String(i)).changes, gone, 404); else run(`INSERT INTO ${t}(id,${cols.join(',')}) VALUES(?${',?'.repeat(cols.length)})`, id(), ...v); };
+function spendIn(b) {
+  const cat = b.cat || null, book = whole(b.book, 0, 1, 'Which budget'); need(isDate(b.day), 'That day is not valid.'); need(!cat || one('SELECT 1 FROM budgets WHERE id=? AND book=?', String(cat), book), 'That category is gone.', 404);
+  return [book, cat, whole(b.cents, 1, 1e9, 'The amount'), text(b.note ?? '', 120, 'The note', true), b.day, whole(b.who, 0, 2, 'Who')];
+}
 async function saveSettings(b) {
   const c = conf(), n = { ...c };
   need(Array.isArray(b.names) && b.names.length === 2, 'Names are missing.'); n.names = b.names.map(x => text(x, 20, 'Each name')); need(n.names[0].toLowerCase() !== n.names[1].toLowerCase(), 'The two names must be different.');
@@ -173,6 +217,21 @@ async function handle(req, res) {
   else if (m === 'POST' && p === '/api/chores') { const b = await json(req), v = choreIn(b); if (b.id) need(run('UPDATE chores SET title=?,who=?,days=? WHERE id=?', ...v, String(b.id)).changes, 'That chore is gone.', 404); else run('INSERT INTO chores SELECT ?,?,?,?,coalesce(max(pos),0)+1 FROM chores', id(), ...v); }
   else if (m === 'DELETE' && part[2] === 'chores' && part[3]) run('DELETE FROM chores WHERE id=?', part[3]);
   else if (m === 'POST' && p === '/api/done') { const b = await json(req); need(isDate(b.day), 'That day is not valid.'); need(one('SELECT 1 FROM chores WHERE id=?', String(b.chore)), 'That chore is gone.', 404); if (b.who === null) run('DELETE FROM done WHERE chore=? AND day=?', String(b.chore), b.day); else run('INSERT INTO done VALUES(?,?,?) ON CONFLICT(chore,day) DO UPDATE SET who=excluded.who', String(b.chore), b.day, whole(b.who, 0, 1, 'Who')); }
+  else if (m === 'POST' && p === '/api/habits') { const b = await json(req), v = habitIn(b); if (b.id) need(run('UPDATE habits SET title=?,who=?,per=? WHERE id=?', ...v, String(b.id)).changes, 'That habit is gone.', 404); else run('INSERT INTO habits SELECT ?,?,?,?,coalesce(max(pos),0)+1 FROM habits', id(), ...v); }
+  else if (m === 'DELETE' && part[2] === 'habits' && part[3]) run('DELETE FROM habits WHERE id=?', part[3]);
+  else if (m === 'POST' && p === '/api/kept') { const b = await json(req), h = one('SELECT who FROM habits WHERE id=?', String(b.habit)), w = whole(b.who, 0, 1, 'Who'); need(h, 'That habit is gone.', 404); need(h.who === 2 || h.who === w, 'That habit belongs to the other person.'); need(isDate(b.day) && b.day <= addDays(todayIn(conf().tz), 1), 'That day is not valid.'); if (b.on) run('INSERT OR IGNORE INTO kept VALUES(?,?,?)', String(b.habit), b.day, w); else run('DELETE FROM kept WHERE habit=? AND day=? AND who=?', String(b.habit), b.day, w); }
+  else if (m === 'POST' && p === '/api/goals') { const b = await json(req), v = goalIn(b); if (b.id) need(run('UPDATE goals SET title=?,who=?,target=?,n=?,unit=?,due=? WHERE id=?', ...v, String(b.id)).changes, 'That goal is gone.', 404); else run('INSERT INTO goals SELECT ?,?,?,?,?,?,?,coalesce(max(pos),0)+1 FROM goals', id(), ...v); }
+  else if (m === 'DELETE' && part[2] === 'goals' && part[3]) run('DELETE FROM goals WHERE id=?', part[3]);
+  else if (m === 'POST' && p === '/api/step') { const b = await json(req); need(b.by === 1 || b.by === -1, 'That step is not valid.'); need(run('UPDATE goals SET n=max(0,min(target,n+?)) WHERE id=?', b.by, String(b.goal)).changes, 'That goal is gone.', 404); }
+  else if (m === 'POST' && p === '/api/meals') saveMeal(await json(req));
+  else if (m === 'POST' && p === '/api/groceries') { const b = await json(req); if (b.id) need(run('UPDATE groceries SET title=? WHERE id=?', text(b.title, 80, 'The item'), String(b.id)).changes, 'That item is gone.', 404); else db.transaction(addGroceries)(b.add); }
+  else if (m === 'POST' && p === '/api/got') { const b = await json(req); need(run('UPDATE groceries SET got=? WHERE id=?', b.got ? 1 : 0, String(b.id)).changes, 'That item is gone.', 404); }
+  else if (m === 'POST' && p === '/api/groceries/clear') run('DELETE FROM groceries WHERE got=1');
+  else if (m === 'DELETE' && part[2] === 'groceries' && part[3]) run('DELETE FROM groceries WHERE id=?', part[3]);
+  else if (m === 'POST' && p === '/api/countdowns') { const b = await json(req); need(isDate(b.day), 'That day is not valid.'); upsert('countdowns', ['title', 'day', 'yearly'], [text(b.title, 80, 'The name'), b.day, b.yearly ? 1 : 0], b.id, 'That countdown is gone.'); }
+  else if (m === 'POST' && p === '/api/budgets') { const b = await json(req), v = [text(b.title, 60, 'The category'), whole(b.cents, 0, 1e9, 'The amount')]; if (b.id) upsert('budgets', ['title', 'cents'], v, b.id, 'That category is gone.'); else upsert('budgets', ['title', 'cents', 'book', 'pos'], [...v, whole(b.book, 0, 1, 'Which budget'), one('SELECT coalesce(max(pos),0)+1 n FROM budgets').n]); }
+  else if (m === 'POST' && p === '/api/spending') { const b = await json(req), v = spendIn(b); if (b.id) upsert('spending', ['book', 'cat', 'cents', 'note', 'day', 'who'], v, b.id, 'That entry is gone.'); else upsert('spending', ['book', 'cat', 'cents', 'note', 'day', 'who', 'at'], [...v, Date.now()]); }
+  else if (m === 'DELETE' && ['countdowns', 'budgets', 'spending'].includes(part[2]) && part[3]) run(`DELETE FROM ${part[2]} WHERE id=?`, part[3]);
   else if (m === 'POST' && p === '/api/settings') await saveSettings(await json(req));
   else if (m === 'POST' && p === '/api/password') { const b = await json(req), r = one('SELECT * FROM users WHERE id=?', s.user), k = 'p' + s.user; passOk(b.next); guess(k, 10); need(await check(String(b.now ?? ''), r.pass), 'Your current password is not right.', 403); fails.delete(k); run('UPDATE users SET pass=? WHERE id=?', await hash(b.next), s.user); run('DELETE FROM sessions WHERE user=? AND hash<>?', s.user, s.hash); hangUp(s.hash); return send(res, { ok: true }); }
   else if (m === 'POST' && p === '/api/logout') { run('DELETE FROM sessions WHERE hash=?', s.hash); res.setHeader('Set-Cookie', cookie('', 0)); return send(res, { ok: true }); }
