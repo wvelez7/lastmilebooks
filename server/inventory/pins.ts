@@ -9,9 +9,10 @@ import type { ShopBook } from "@shared/shop";
 import { sqlite } from "../storage";
 import { inventoryStore } from "./store";
 
-// Makes one Pinterest pin a day. Pinterest reads the feeds below and posts what's new
-// within a day, one feed per board, so nothing here signs in to Pinterest. The feeds are
-// connected in Pinterest under Settings > Create Pins in bulk > Auto-publish.
+// Makes one Pinterest pin for each of the next ten days. They're scheduled in Buffer, a
+// tool Pinterest approves, from /shop/pins/upcoming.json. Nothing here signs in to either.
+// The feeds below are the other approved way: Pinterest's own auto-publish can read them,
+// one per board. Use one way or the other, or every pin posts twice.
 // Keep it that way: Pinterest's guidelines forbid automation it hasn't approved, repetitive
 // pins and tricks to get around its checks, and can close the account for them.
 // Pins show bundles and groups of books, because a pin for a single copy is dead once it sells.
@@ -19,6 +20,7 @@ import { inventoryStore } from "./store";
 const SITE = (process.env.SITE_URL || "https://lastmilebooks.com").replace(/\/$/, "");
 const DIR = path.join(path.dirname(process.env.DATABASE_PATH || "data.db"), "shop-pins");
 const FONT = path.resolve("server/fonts/BricolageGrotesque-ExtraBold.ttf");
+const AHEAD = 10; // days, which is also how many Buffer's free plan holds
 const IN_FEED = 5; // so a feed that is connected late doesn't post a pile at once
 
 sqlite.exec(`
@@ -32,6 +34,8 @@ sqlite.exec(`
     books TEXT NOT NULL,        -- titles pictured
     created_at TEXT NOT NULL
   );
+  -- The first five were made together. This gives each its own day.
+  UPDATE shop_pins SET day = date('2027-01-01', '+' || (id - 1) || ' days') WHERE day = '2026-12-31';
 `);
 
 interface Pin { id: number; day: string; board: string; path: string; title: string; description: string; books: string; created_at: string }
@@ -206,7 +210,7 @@ export async function drawPin(d: Pick<Draft, "heading" | "line" | "covers" | "ph
   return sharp({ create: { width: W, height: H, channels: 3, background: "#eef1f6" } }).composite(layers).jpeg({ quality: 88 }).toBuffer();
 }
 
-// ---- One a day ---------------------------------------------------------------------------
+// ---- One for each day ---------------------------------------------------------------------------
 
 const california = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", ...options }).format(new Date());
 
@@ -229,15 +233,18 @@ async function publish(draft: Draft, board: string, day: string): Promise<void> 
   console.log(`[pins] made "${draft.title}" for ${BOARDS[board].name}`);
 }
 
-export async function makeTodaysPin(all: ShopBook[], cover: Cover): Promise<void> {
-  const day = california({ year: "numeric", month: "2-digit", day: "2-digit" });
+const today = () => california({ year: "numeric", month: "2-digit", day: "2-digit" });
+
+export async function makePins(all: ShopBook[], cover: Cover): Promise<void> {
   const books = all.filter((b) => b.photo && b.quantity > 0);
   if (books.length < 20) return; // the sheet hasn't loaded
-  const has = sqlite.prepare("SELECT 1 FROM shop_pins WHERE board = ?");
-  const empty = Object.keys(BOARDS).filter((b) => !has.get(b));
-  // Every board starts with one, because Pinterest wants a feed with something in it.
-  for (const board of empty) await makePin(board, day, books, cover);
-  if (sqlite.prepare("SELECT 1 FROM shop_pins WHERE day = ?").get(day)) return;
+  for (let ahead = 0; ahead < AHEAD; ahead++) {
+    const day = new Date(Date.parse(today()) + ahead * 86_400_000).toISOString().slice(0, 10);
+    if (!sqlite.prepare("SELECT 1 FROM shop_pins WHERE day = ?").get(day)) await makeDay(day, books, cover);
+  }
+}
+
+async function makeDay(day: string, books: ShopBook[], cover: Cover): Promise<void> {
   const { n } = sqlite.prepare("SELECT COUNT(*) AS n FROM shop_pins").get() as { n: number };
   const photo = PHOTOS.find((p) => !sqlite.prepare("SELECT 1 FROM shop_pins WHERE title = ?").get(p.title));
   if (photo && n % 3 === 0) return publish({ ...photo, photo: photo.file, books: [], covers: [] }, photo.board, day);
@@ -247,13 +254,13 @@ export async function makeTodaysPin(all: ShopBook[], cover: Cover): Promise<void
 export function startPins(books: () => ShopBook[], cover: Cover): void {
   let busy = false;
   const run = async () => {
-    if (busy || Number(california({ hour: "2-digit", hourCycle: "h23" })) < 6) return;
+    if (busy) return;
     busy = true;
     try {
-      await makeTodaysPin(books(), cover);
+      await makePins(books(), cover);
     } catch (e) {
       console.error("[pins]", e);
-      inventoryStore.log("error", `Today's Pinterest pin wasn't made: ${(e as Error).message}`);
+      inventoryStore.log("error", `A Pinterest pin wasn't made: ${(e as Error).message}`);
     } finally {
       busy = false;
     }
@@ -266,12 +273,19 @@ export function startPins(books: () => ShopBook[], cover: Cover): void {
 
 const xml = (s: string) => escape(s).replace(/"/g, "&quot;");
 
+const pictureOf = (p: Pin) => `${SITE}/shop/pins/${p.id}.jpg`;
+const linkOf = (p: Pin) => `${SITE}${p.path}?utm_source=pinterest&utm_medium=social&utm_campaign=${p.board}`;
+
+// What to schedule in Buffer, a pin a day.
+const upcoming = () => (sqlite.prepare("SELECT * FROM shop_pins WHERE day >= ? ORDER BY day").all(today()) as Pin[])
+  .map((p) => ({ day: p.day, board: BOARDS[p.board].name, title: p.title, description: p.description, link: linkOf(p), image: pictureOf(p) }));
+
 function feed(board: string): string {
-  const pins = sqlite.prepare("SELECT * FROM shop_pins WHERE board = ? ORDER BY id DESC LIMIT ?").all(board, IN_FEED) as Pin[];
+  const pins = sqlite.prepare("SELECT * FROM shop_pins WHERE board = ? AND day <= ? ORDER BY id DESC LIMIT ?").all(board, today(), IN_FEED) as Pin[];
   const items = pins.map((p) => {
-    const picture = `${SITE}/shop/pins/${p.id}.jpg`;
+    const picture = pictureOf(p);
     const size = fs.statSync(path.join(DIR, `${p.id}.jpg`), { throwIfNoEntry: false })?.size ?? 0;
-    const link = xml(`${SITE}${p.path}?utm_source=pinterest&utm_medium=social&utm_campaign=${board}`);
+    const link = xml(linkOf(p));
     return `<item>
 <title>${xml(p.title)}</title>
 <description>${xml(p.description)}</description>
@@ -297,6 +311,7 @@ ${items.join("\n")}
 export function registerPins(app: Express): void {
   app.get("/shop/pins/:file", (req, res, next) => {
     const file = String(req.params.file);
+    if (file === "upcoming.json") return res.set("Cache-Control", "no-cache").json(upcoming());
     const board = file.replace(/\.xml$/, "");
     if (file.endsWith(".xml") && Object.hasOwn(BOARDS, board)) return res.set("Cache-Control", "no-cache").type("application/rss+xml").send(feed(board));
     const picture = /^\d+\.jpg$/.test(file) && path.join(DIR, file);

@@ -151,7 +151,7 @@ Public pages at `/shop`; old `/#/shop` links still work. It sells the book finde
 
 `/shop/bundles` has ready-made sets from `shared/bundles.ts`. A set is a list of picks, best first; books in stock are taken until they reach the set's total ($30 unless it says otherwise), so a sold book is replaced by the next pick and a set that can't be filled disappears. Sets cost what their books cost.
 
-**Pinterest**: `server/inventory/pins.ts` makes one pin a day (a picture of a bundle or of six books from a department) and lists it in a feed for its board, `/shop/pins/<board>.xml`. Pinterest reads the feeds and posts new items within a day; they're connected in Pinterest under Settings > Create Pins in bulk. `BOARDS` and `WEEK` in that file set the boards and their order.
+**Pinterest**: `server/inventory/pins.ts` makes one pin a day, ten days ahead: a picture of a bundle, of six books from a department, or one of our own photos. `/shop/pins/upcoming.json` lists them for scheduling in Buffer. `/shop/pins/<board>.xml` feeds do the same job through Pinterest's own auto-publish; use one or the other, or pins post twice. `BOARDS` and `WEEK` in that file set the boards and their order.
 
 The "Get new arrivals" form keeps addresses in `shop_subscribers`. The Dashboard shows the count and downloads the list. Nothing sends email to it yet; any email must carry the person's unsubscribe link, which is in the download, and our mailing address.
 
