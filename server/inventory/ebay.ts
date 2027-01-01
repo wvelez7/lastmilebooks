@@ -156,6 +156,9 @@ class TradingError extends Error {
   isAboutPhotos(): boolean {
     return this.codes.some((c) => PHOTO_ERRORS.includes(c)) || /\b(photo|picture)s?\b/i.test(this.message);
   }
+  needsDescription(): boolean {
+    return /\bdescription is required/i.test(this.message);
+  }
 }
 
 async function trading(callName: string, innerXml: string): Promise<string> {
@@ -174,10 +177,19 @@ async function trading(callName: string, innerXml: string): Promise<string> {
   const xml = await res.text();
   const ack = tag(xml, "Ack");
   if (!res.ok || (ack !== "Success" && ack !== "Warning")) {
-    const msg = tag(xml, "LongMessage") ?? tag(xml, "ShortMessage") ?? `HTTP ${res.status}`;
+    const msg = errorMessages(xml) || `HTTP ${res.status}`;
     throw new TradingError(`eBay ${callName} failed: ${msg}`, Array.from(xml.matchAll(/<ErrorCode>(\d+)</g), (m) => m[1]));
   }
   return xml;
+}
+
+// Everything eBay objected to, so one problem doesn't hide the next. Warnings
+// come mixed in, and only count when there's nothing else.
+function errorMessages(xml: string): string {
+  const all = xml.match(/<Errors>[\s\S]*?<\/Errors>/g) ?? [];
+  const errors = all.filter((e) => tag(e, "SeverityCode") !== "Warning");
+  const messages = (errors.length ? errors : all).flatMap((e) => tag(e, "LongMessage") ?? tag(e, "ShortMessage") ?? []);
+  return Array.from(new Set(messages)).join(" ");
 }
 
 function tag(xml: string, name: string): string | undefined {
@@ -368,13 +380,22 @@ export function parseListingDetails(xml: string): EbayListingDetails {
 
 // ---- New listings (Trading API) --------------------------------------------
 // Needs EBAY_POSTAL_CODE (where books ship from). Shipping, returns and
-// payment come from the account's business policies.
+// payment come from the account's business policies; shipping is always a
+// Media Mail one.
 
 export function ebayListingConfigured(): boolean {
   return ebayConnected() && Boolean(process.env.EBAY_POSTAL_CODE);
 }
 
 const BOOKS_CATEGORY = "261186"; // Books & Magazines > Books
+
+// eBay works out postage from these, and refuses a listing without them. No
+// book here has its own weight or size on record, so all go up as 1.5 lb and
+// 8 x 6 x 3 in.
+const PACKAGE =
+  `<ShippingPackageDetails><MeasurementUnit>English</MeasurementUnit><ShippingPackage>PackageThickEnvelope</ShippingPackage>` +
+  `<PackageLength>8</PackageLength><PackageWidth>6</PackageWidth><PackageDepth>3</PackageDepth>` +
+  `<WeightMajor>1</WeightMajor><WeightMinor>8</WeightMinor></ShippingPackageDetails>`;
 
 function escapeXml(s: string): string {
   return s
@@ -403,14 +424,23 @@ export function parseBusinessPolicies(xml: string): BusinessPolicy[] {
 
 let cachedPolicies: { policies: BusinessPolicy[]; at: number } | null = null;
 
-// The default policy of each kind, or the first if none is marked default.
+// The default policy of each kind, or the first if none is marked default. For
+// shipping, only among those named for Media Mail: the name is all eBay gives.
 async function defaultPolicies(): Promise<Record<"SHIPPING" | "RETURN_POLICY" | "PAYMENT", BusinessPolicy>> {
   if (!cachedPolicies || Date.now() - cachedPolicies.at > 60 * 60 * 1000) {
     const xml = await trading("GetUserPreferences", "<ShowSellerProfilePreferences>true</ShowSellerProfilePreferences>");
     cachedPolicies = { policies: parseBusinessPolicies(xml), at: Date.now() };
   }
   const pick = (type: string) => {
-    const all = cachedPolicies!.policies.filter((p) => p.type === type);
+    let all = cachedPolicies!.policies.filter((p) => p.type === type);
+    if (type === "SHIPPING" && all.length) {
+      const named = all.filter((p) => /media ?mail/i.test(p.name));
+      all = named.length ? named : all.filter((p) => /usps ?media/i.test(p.name));
+      if (!all.length) {
+        cachedPolicies = null; // so a new one is seen right away
+        throw new Error('Add a shipping policy with "Media Mail" in its name in eBay Seller Hub (Account → Business policies) first');
+      }
+    }
     const found = all.find((p) => p.isDefault) ?? all[0];
     if (!found) {
       throw new Error("Set up shipping, return and payment policies in eBay Seller Hub (Account → Business policies) first");
@@ -501,10 +531,12 @@ export async function createListing(listing: NewListing): Promise<{ itemId: stri
   const note = listing.note && listing.conditionId !== 1000
     ? `<ConditionDescription>${escapeXml(listing.note)}</ConditionDescription>`
     : "";
-  const add = (pictures: string[]) => trading(
+  const about = [listing.title, listing.conditionId === 1000 ? "" : listing.note, `ISBN: ${listing.isbn13}`];
+  const description = `<Description>${escapeXml(about.filter(Boolean).map((t) => `<p>${escapeXml(t)}</p>`).join(""))}</Description>`;
+  const add = (pictures: string[], describe: boolean) => trading(
     "AddFixedPriceItem",
     `<Item>` +
-      `<Title>${escapeXml(listing.title.slice(0, 80))}</Title>` +
+      `<Title>${escapeXml(listing.title.slice(0, 80))}</Title>${describe ? description : ""}` +
       `<SKU>${escapeXml(listing.sku)}</SKU>` +
       `<PrimaryCategory><CategoryID>${BOOKS_CATEGORY}</CategoryID></PrimaryCategory>` +
       `<StartPrice currencyID="USD">${listing.price.toFixed(2)}</StartPrice>` +
@@ -516,7 +548,7 @@ export async function createListing(listing: NewListing): Promise<{ itemId: stri
       `</ProductListingDetails>` +
       `<Country>US</Country><Currency>USD</Currency>` +
       `<PostalCode>${escapeXml(process.env.EBAY_POSTAL_CODE!)}</PostalCode>` +
-      `<ListingType>FixedPriceItem</ListingType><ListingDuration>GTC</ListingDuration>${OFFERS_ON}` +
+      `<ListingType>FixedPriceItem</ListingType><ListingDuration>GTC</ListingDuration>${OFFERS_ON}${PACKAGE}` +
       `<SellerProfiles>` +
       `<SellerShippingProfile><ShippingProfileID>${policies.SHIPPING.id}</ShippingProfileID></SellerShippingProfile>` +
       `<SellerReturnProfile><ReturnProfileID>${policies.RETURN_POLICY.id}</ReturnProfileID></SellerReturnProfile>` +
@@ -525,21 +557,29 @@ export async function createListing(listing: NewListing): Promise<{ itemId: stri
       `</Item>`,
   );
   let photoFrom: "you" | "Amazon" | "eBay" = photos.length ? "you" : "eBay";
-  let xml: string;
-  try {
-    xml = await add(photos);
-  } catch (e) {
-    // eBay only says its catalog photo won't do by refusing the listing.
-    if (photos.length || !listing.amazonPhoto || !(e instanceof TradingError) || !e.isAboutPhotos()) throw e;
-    inventoryStore.log("info", `eBay's catalog photo didn't work, trying Amazon's (${e.message})`, listing.sku);
-    let uploaded: string;
+  let describe = false;
+  let xml: string | undefined;
+  while (!xml) {
     try {
-      uploaded = await uploadPhoto(await listing.amazonPhoto());
-    } catch (why) {
-      throw new Error(`eBay has no usable photo of this book, and Amazon's couldn't be used: ${(why as Error).message}. Add your own photo, then list it again.`);
+      xml = await add(photos, describe);
+    } catch (e) {
+      if (!(e instanceof TradingError)) throw e;
+      // eBay only says its catalog photo or description won't do by refusing
+      // the listing. Each is filled in once.
+      const wantsPhoto = !photos.length && listing.amazonPhoto && e.isAboutPhotos();
+      const wantsDescription = !describe && e.needsDescription();
+      if (!wantsPhoto && !wantsDescription) throw e;
+      if (wantsDescription) describe = true;
+      if (wantsPhoto) {
+        inventoryStore.log("info", `eBay's catalog photo didn't work, trying Amazon's (${e.message})`, listing.sku);
+        try {
+          photos.push(await uploadPhoto(await listing.amazonPhoto!()));
+        } catch (why) {
+          throw new Error(`eBay has no usable photo of this book, and Amazon's couldn't be used: ${(why as Error).message}. Add your own photo, then list it again.`);
+        }
+        photoFrom = "Amazon";
+      }
     }
-    xml = await add([uploaded]);
-    photoFrom = "Amazon";
   }
   const itemId = tag(xml, "ItemID");
   if (!itemId) throw new Error("eBay listed the book but didn't return its item number");
