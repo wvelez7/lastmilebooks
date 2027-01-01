@@ -345,7 +345,7 @@ sqlite.exec(`
 
 // Columns added after a table was first created, which CREATE TABLE IF NOT
 // EXISTS leaves out of existing databases.
-function addColumn(table: string, column: string, type: string) {
+export function addColumn(table: string, column: string, type: string) {
   const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 }

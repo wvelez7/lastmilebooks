@@ -128,7 +128,7 @@ async function pushSales(id: string, { inventory, sold }: { inventory: Tab; sold
       left.set(at, n);
       if (n <= 0) gone.push(at);
     }
-    requests.push(addRow(sold, { title: s.title, author: s.author, box: s.box, qty: 1, "sale price": s.price, "date sold": { day: pacificDay(s.sold_at) }, notes: "Sold in Book finder" }));
+    requests.push(addRow(sold, { title: s.title, author: s.author, box: s.box, qty: 1, "sale price": s.price, "date sold": { day: pacificDay(s.sold_at) }, notes: s.source ? `Sold in website shop, order ${s.source}` : "Sold in Book finder" }));
     done.push({ id: s.id, row });
   }
   left.forEach((n, at) => { if (n > 0) requests.push(setQty(inventory, at, n)); });

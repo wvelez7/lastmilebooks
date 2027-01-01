@@ -6,6 +6,7 @@ import { PDFDocument } from "pdf-lib";
 import type { LabelPackage, LabelRate, LabelSetup, OrderLabel } from "@shared/selling";
 import { sqlite } from "../storage";
 import { findOrder, OrderError } from "./orders";
+import { emailTracking, shopOrderOunces, veeqoOrderFor } from "./shop";
 import { inventoryStore } from "./store";
 import * as veeqo from "./veeqo";
 
@@ -34,6 +35,7 @@ function keep(key: string, s: veeqo.VeeqoShipment, carrier: string, cost: number
        ON CONFLICT (order_key) DO UPDATE SET shipment_id = excluded.shipment_id, carrier = excluded.carrier, tracking = excluded.tracking, cost = excluded.cost, bought_at = excluded.bought_at`,
     )
     .run(key, s.id, carrier, tracking(s), cost, new Date().toISOString());
+  void emailTracking(key, carrier, tracking(s)); // only for our own shop's orders
   return { carrier, tracking: tracking(s), cost };
 }
 
@@ -47,6 +49,7 @@ const skusOf = (items: { sku: string | null; quantity: number }[]) =>
 // we know.
 async function match(key: string): Promise<veeqo.VeeqoOrder> {
   const order = findOrder(key);
+  if (order.platform === "website") return veeqo.getOrder(await veeqoOrderFor(key));
   const from = (v: veeqo.VeeqoOrder) => v.channel?.type_code.startsWith(order.platform);
   const strict = order.platform === "ebay" || order.platform === "amazon";
   const byNumber = (await veeqo.searchOrders(order.order_id)).filter(
@@ -117,7 +120,7 @@ export async function setup(key: string): Promise<LabelSetup> {
     shipTo: [order.deliver_to?.city, order.deliver_to?.state].filter(Boolean).join(", ") || null,
     package: a.allocation_package
       ? toOurs(a.allocation_package)
-      : { weight: a.total_weight && a.weight_unit ? round(a.total_weight * factor(OUNCES, a.weight_unit)) : null, length: null, width: null, height: null },
+      : { weight: a.total_weight && a.weight_unit ? round(a.total_weight * factor(OUNCES, a.weight_unit)) : shopOrderOunces(key), length: null, width: null, height: null },
   };
 }
 

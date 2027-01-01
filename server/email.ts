@@ -257,6 +257,19 @@ export async function sendTeamAlert(
   return { ok: false, status: "no_provider_configured" };
 }
 
+/** A plain note to a shop customer. Replies go to the team. */
+export async function sendCustomerEmail(
+  to: string,
+  subject: string,
+  text: string
+): Promise<{ ok: boolean; status: string }> {
+  const html = `<pre style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${escapeHtml(text)}</pre>`;
+  if (process.env.RESEND_API_KEY) return sendWithResend([to], subject, text, html, REPLY_TO);
+  if (process.env.SENDGRID_API_KEY) return sendWithSendGrid([to], subject, text, html, REPLY_TO);
+  console.log(`[email] No mail provider configured. Customer email not sent: ${subject}`);
+  return { ok: false, status: "no_provider_configured" };
+}
+
 type Attachment = { filename: string; type: string; content: string }; // content is base64
 
 // The donation photo, from its data URL, as an email attachment.

@@ -613,7 +613,7 @@ export function floorPrice(t: Pick<RepricerTemplateInput, "floor" | "floorValue"
 
 // ---- Orders ------------------------------------------------------------------------------
 
-export type OrderPlatform = "amazon" | "ebay" | "abebooks" | "whatnot";
+export type OrderPlatform = "amazon" | "ebay" | "abebooks" | "whatnot" | "website";
 export type OrderStatus = "needs_action" | "pending" | "shipped" | "cancelled";
 export interface MarketOrder {
   key: string; // platform:orderId

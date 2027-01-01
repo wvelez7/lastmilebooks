@@ -133,6 +133,20 @@ Admin page at `/#/finder` for the books in the garage boxes. Type what a custome
 - Sizes set on the page stay on the site and survive every sync.
 - Requests are read by plain rules in `shared/finder.ts`, not AI, so searching is free and instant. These books are separate from the SKU-matched inventory and never sync to a marketplace.
 
+## Shop
+
+Public page at `/#/shop` (`lastmilebooks.com/shop` goes there). It sells the book finder's list, so the Google Sheet is its inventory. Code: `server/inventory/shop.ts`, `server/inventory/stripe.ts`, and prices in `shared/shop.ts`.
+
+- **Turning it on**: connect the sheet on `/#/finder`, then set `STRIPE_SECRET_KEY`. Until then the site doesn't link to the shop and checkout is off, but the page can be previewed. No webhook is needed: open checkouts are checked every minute and when the buyer returns.
+- **Prices** come from the sheet's **Weight (lb)** column: under 1 lb $3, 1 to 3 lb $4, heavier $5. A blank weight is guessed from the format. **Photo** is an https picture address; without one the page draws a cover.
+- **Shipping** is the USPS Media Mail price for the order's weight, and free from $30. Update `shippingFor` when USPS changes prices.
+- **Not for sale**: books whose Notes say to check or look up their value, check for a signature, or sell them together. Clear the note to sell one. Notes about wear show to buyers; other notes never do.
+- **One copy, one buyer**: starting a checkout holds its books for about 30 minutes. A paid order moves them to the sheet's **Sold** tab. If a held book is sold somewhere else meanwhile, the order email says which to refund.
+- **Whatnot sales** still have to be marked sold on the finder page, or in the sheet, for the shop to drop them.
+- **Orders** show on `/#/orders` and are emailed to the team. With Veeqo connected they're also created there, so **Buy label** works, and the buyer is emailed the tracking. Veeqo needs a store of the type Direct. If Veeqo refuses an order, the email has the address to copy.
+- **Refunds** are made in Stripe. A full refund takes the order off the list within 20 minutes; undo the sale on the finder page to sell the book again.
+- **Sales tax** is off unless `STRIPE_TAX=on`, which needs Stripe Tax set up in Stripe.
+
 ## ShopGoodwill finder
 
 Admin page at `/#/goodwill`. It ranks ShopGoodwill book listings by estimated resale profit. Nothing here bids or buys.

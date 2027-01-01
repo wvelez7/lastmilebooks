@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { Switch, Route, Router, useLocation } from "wouter";
 import { useHashLocation } from "wouter/use-hash-location";
 import { queryClient } from "./lib/queryClient";
@@ -20,6 +20,8 @@ import Dashboard from "@/pages/Dashboard";
 import Goodwill from "@/pages/Goodwill";
 
 // Loaded only when opened, so the public site stays light.
+const Shop = lazy(() => import("@/pages/Shop"));
+const ShopOrder = lazy(() => import("@/pages/ShopOrder"));
 const Scout = lazy(() => import("@/pages/Scout"));
 const Finder = lazy(() => import("@/pages/Finder"));
 const Whatnot = lazy(() => import("@/pages/Whatnot"));
@@ -57,12 +59,22 @@ function AdminRouter() {
 
 function AppRouter() {
   const [location] = useLocation();
+  const first = useRef(true);
+  useEffect(() => {
+    // Moving between the home page and the shop starts at the top, like a new page.
+    if (!first.current) window.scrollTo(0, 0);
+    first.current = false;
+  }, [location]);
   if (ADMIN_PAGES.some((p) => location === p.href || location.startsWith(`${p.href}/`))) return <AdminRouter />;
   return (
-    <Switch>
-      <Route path="/" component={Home} />
-      <Route component={NotFound} />
-    </Switch>
+    <Suspense fallback={null}>
+      <Switch>
+        <Route path="/" component={Home} />
+        <Route path="/shop" component={Shop} />
+        <Route path="/shop/order/:token" component={ShopOrder} />
+        <Route component={NotFound} />
+      </Switch>
+    </Suspense>
   );
 }
 
