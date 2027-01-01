@@ -1,0 +1,21 @@
+# Private calendar
+
+A calendar, chore board and photo frame for two people, for a wall screen and phones. It has its own sign-in and its own address, and is off until you turn it on.
+
+It runs as a separate process started by `server/privateCalendar.ts`. It gets none of the site's keys except the Google service account, and its data stays in `calendar/` next to the site's database on the Render disk. Photos stop at 300 MB, or sooner if the disk gets low.
+
+## Turn it on
+
+1. In Render, open the site's service → **Settings → Custom Domains** and add the address, such as `home.example.com`. Add the DNS record it shows.
+2. Under **Environment**, set `CALENDAR_HOST` to that address and `CALENDAR_SETUP_CODE` to any phrase of 12 characters or more.
+3. Open the address, enter the phrase, and create the two sign-ins. The phrase does nothing after that.
+4. Under **Customize → Google calendars**, follow the steps to share each calendar. This uses `GOOGLE_SERVICE_ACCOUNT_JSON`. Without it, events are kept in the calendar itself.
+
+To turn it off, remove `CALENDAR_HOST`. Nothing is deleted.
+
+## Good to know
+
+- Events marked private in Google show as "Busy".
+- Weather comes from Open-Meteo, which is free for personal use. Only the town's coordinates are sent.
+- There is no "forgot password" link.
+- `npm run test:calendar` runs the tests against a stand-in for Google.
