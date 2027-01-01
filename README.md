@@ -135,7 +135,7 @@ Admin page at `/#/finder` for the books in the garage boxes. Type what a custome
 
 ## Shop
 
-Public page at `/#/shop` (`lastmilebooks.com/shop` goes there). It sells the book finder's list, so the Google Sheet is its inventory. Code: `server/inventory/shop.ts`, `server/inventory/stripe.ts`, and prices in `shared/shop.ts`.
+Public pages at `/shop`; old `/#/shop` links still work. It sells the book finder's list, so the Google Sheet is its inventory. Code: `server/inventory/shop.ts`, `server/inventory/stripe.ts`, and prices in `shared/shop.ts`.
 
 - **Turning it on**: connect the sheet on `/#/finder`, then set `STRIPE_SECRET_KEY`. Until then the site doesn't link to the shop and checkout is off, but the page can be previewed. No webhook is needed: open checkouts are checked every minute and when the buyer returns.
 - **Prices** come from the sheet's **Weight (lb)** column: under 1 lb $3, 1 to 3 lb $4, heavier $5. A blank weight is guessed from the format. **Photo** is an https picture address; without one, or when the address has no picture, the book shows only in search results. The server keeps small copies of the pictures in `shop-covers` beside the database (`server/inventory/covers.ts`).
@@ -145,6 +145,7 @@ Public page at `/#/shop` (`lastmilebooks.com/shop` goes there). It sells the boo
 - **One copy, one buyer**: starting a checkout holds its books for about 30 minutes. A paid order moves them to the sheet's **Sold** tab. If a held book is sold somewhere else meanwhile, the order email says which to refund.
 - **Whatnot sales** still have to be marked sold on the finder page, or in the sheet, for the shop to drop them.
 - **Orders** show on `/#/orders` and are emailed to the team. With Veeqo connected they're also created there, so **Buy label** works, and the buyer is emailed the tracking. Veeqo needs a store of the type Direct. If Veeqo refuses an order, the email has the address to copy.
+- **Search engines**: `server/inventory/shopPages.ts` puts each page's words and product details in the HTML, lists the pages in `/shop/sitemap.xml`, and tells Bing about new and sold books through IndexNow. Google reads the sitemap.
 - **Refunds** are made in Stripe. A full refund takes the order off the list within 20 minutes; undo the sale on the finder page to sell the book again.
 - **Sales tax** is added by Stripe Tax at checkout, for the states registered under Tax → Locations in Stripe. With none registered it is $0. Stripe's Tax settings need a head office address and a preset category (Books), or checkout fails. `STRIPE_TAX=off` stops it.
 

@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { Switch, Route, Router, useLocation } from "wouter";
-import { useHashLocation } from "wouter/use-hash-location";
+import { useSiteLocation } from "./lib/location";
 import { queryClient } from "./lib/queryClient";
+import { serverPage } from "./lib/serverPage";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -67,7 +68,7 @@ function AppRouter() {
   }, [location]);
   if (ADMIN_PAGES.some((p) => location === p.href || location.startsWith(`${p.href}/`))) return <AdminRouter />;
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<div dangerouslySetInnerHTML={{ __html: serverPage }} />}>
       <Switch>
         <Route path="/" component={Home} />
         <Route path="/shop/order/:token" component={ShopOrder} />
@@ -83,7 +84,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
-        <Router hook={useHashLocation}>
+        <Router hook={useSiteLocation}>
           <AppRouter />
         </Router>
       </TooltipProvider>

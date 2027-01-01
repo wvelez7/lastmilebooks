@@ -1,11 +1,13 @@
 import { z } from "zod";
 import type { GarageBook } from "./finder";
 
-// The public shop (/#/shop): what a book costs, what shipping costs, and which
+// The public shop (/shop): what a book costs, what shipping costs, and which
 // books are for sale. Used by the page and, as the final word, by the server.
 // Money is in cents.
 
 export const FREE_SHIPPING_FROM = 3000;
+// Wes's policy, 2027-01-01: refunds for our mistakes only.
+export const RETURNS = "If a book arrives damaged, isn't the one you ordered or isn't as described, email us within 30 days and we'll refund it. We don't take other returns.";
 export const MAX_BOOKS = 50; // in one order
 
 // Under 1 lb $3, 1 to 3 lb $4, heavier $5.
@@ -69,6 +71,37 @@ export interface ShopBook {
   pounds: number;
   quantity: number;
 }
+
+// The shop's departments. They come from the sheet's Theme and Subjects columns.
+export interface Department { slug: string; name: string; menu?: string; has: (b: ShopBook) => boolean }
+const about = (b: ShopBook, ...words: string[]) => b.subjects.toLowerCase().split(/\s*,\s*/).some((s) => words.includes(s));
+const CATEGORIES_ELSEWHERE = ["History", "Thriller and mystery", "Historical fiction", "Biography and true crime"];
+export const DEPARTMENTS: Department[] = [
+  { slug: "thrillers", name: "Thrillers and mystery", menu: "Thrillers", has: (b) => b.category === "Thriller and mystery" },
+  { slug: "world-war-2", name: "World War II", has: (b) => about(b, "wwii") },
+  { slug: "pacific", name: "War in the Pacific", menu: "Pacific war", has: (b) => about(b, "pacific") },
+  { slug: "air-war", name: "Air war", has: (b) => about(b, "air war") },
+  { slug: "ships", name: "Ships and submarines", menu: "Ships and subs", has: (b) => about(b, "naval", "submarines") },
+  { slug: "historical-fiction", name: "Historical fiction", has: (b) => b.category === "Historical fiction" },
+  { slug: "biography", name: "Biography and true crime", menu: "Biography", has: (b) => b.category === "Biography and true crime" },
+  { slug: "spies", name: "Spies and the Cold War", menu: "Spies", has: (b) => about(b, "espionage", "cold war") },
+  { slug: "history", name: "All history", has: (b) => b.category === "History" },
+  { slug: "more", name: "Everything else", has: (b) => !CATEGORIES_ELSEWHERE.includes(b.category) },
+];
+
+// ---- Addresses and titles ------------------------------------------------------------------
+
+const slug = (words: string) =>
+  words.normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60).replace(/^-+|-+$/g, "");
+
+// The number finds the book. The words are for people and search engines.
+export const bookPath = (b: Pick<ShopBook, "id" | "title">): string => `/shop/book/${[b.id, slug(b.title)].filter(Boolean).join("-")}`;
+
+const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+export const SHOP_TITLE = "Shop used books, $5 and under | Last Mile Books";
+export const bookPageTitle = (b: ShopBook): string =>
+  `${b.title}${b.author ? ` by ${b.author}` : ""}, used${b.format ? ` ${b.format.toLowerCase()}` : ""} ${dollars(b.price)} | Last Mile Books`;
+export const listPageTitle = (name: string): string => `${name === "All books" ? "All used books" : `${name}: used books`}, $5 and under | Last Mile Books`;
 
 export interface ShopData {
   open: boolean; // payments are set up

@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
 
+Disallow: /shop/search/
+
 Sitemap: https://lastmilebooks.com/sitemap.xml
+Sitemap: https://lastmilebooks.com/shop/sitemap.xml

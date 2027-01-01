@@ -7,14 +7,15 @@ import type { ShopBook, ShopOrderStatus, ShopOrderView } from "@shared/shop";
 import type { BookSize } from "@shared/finder";
 import { sendCustomerEmail, sendTeamAlert } from "../email";
 import { sqlite } from "../storage";
-import { coverKey, hasNoPicture, savedCover, saveSome } from "./covers";
+import { coverKey, hasNoPicture, savedCover, saveSome, squareCover } from "./covers";
 import { sellBooks } from "./finder";
 import { syncSheet } from "./finderSheet";
 import { inventoryStore } from "./store";
+import { registerShopPages, startIndexNow } from "./shopPages";
 import * as stripe from "./stripe";
 import * as veeqo from "./veeqo";
 
-// The public shop (/#/shop). It sells the book finder's list, which is the Google
+// The public shop (/shop). It sells the book finder's list, which is the Google
 // Sheet. Most books are single copies, so starting a checkout holds them, here,
 // until Stripe says it was paid or ran out. Once paid, the books are sold the same
 // way the finder page sells them, and the sheet follows.
@@ -88,7 +89,8 @@ const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 // ---- What's for sale ----------------------------------------------------------------
 
 // `mine` is the shopper's own unfinished checkout: it doesn't hide its books from them.
-function booksForSale(mine?: string | null): (ShopBook & { box: string })[] {
+// `withHeld` keeps the books in other people's checkouts, at quantity 0.
+function booksForSale(mine?: string | null, withHeld = false): (ShopBook & { box: string })[] {
   const held = new Map<number, number>();
   for (const o of openOrders()) if (o.token !== mine) for (const i of itemsOf(o)) held.set(i.id, (held.get(i.id) ?? 0) + 1);
   const rows = sqlite
@@ -103,8 +105,11 @@ function booksForSale(mine?: string | null): (ShopBook & { box: string })[] {
         condition: condition(r.notes), photo: r.photo && !hasNoPicture(r.photo) ? `/api/shop/covers/${r.id}?v=${coverKey(r.photo)}` : null, price: priceFor(pounds), pounds, quantity: r.quantity - (held.get(r.id) ?? 0),
       };
     })
-    .filter((b) => b.quantity > 0);
+    .filter((b) => withHeld || b.quantity > 0);
 }
+
+// What search engines see. A book in someone's checkout is out of stock, not gone.
+const listedBooks = (): ShopBook[] => booksForSale(null, true).map(({ box: _, ...b }) => ({ ...b, quantity: Math.max(0, b.quantity) }));
 
 // ---- Checkout -------------------------------------------------------------------------
 
@@ -141,7 +146,7 @@ async function checkout(ids: number[], previous: string | null | undefined, site
   if (last?.status === "open") {
     // Their last try still holds these books. Stripe refuses to end one that was paid.
     if (last.session_id) await stripe.expireSession(last.session_id).catch(() => {});
-    if ((await settle(last)).status === "paid") return { url: `/#/shop/order/${last.token}`, token: last.token };
+    if ((await settle(last)).status === "paid") return { url: `/shop/order/${last.token}`, token: last.token };
     if (byId(last.id).status === "open") throw new ShopError("Your last checkout is still finishing. Try again in a minute.", 409);
   }
   const order = hold(ids);
@@ -151,8 +156,8 @@ async function checkout(ids: number[], previous: string | null | undefined, site
       lines: itemsOf(order).map((i) => ({ name: i.title, description: [i.author, i.format, "Used"].filter(Boolean).join(" · "), price: i.price })),
       shipping: order.shipping,
       expiresAt: Math.floor(Date.now() / 1000) + HOLD_SECONDS,
-      successUrl: `${site}/#/shop/order/${order.token}`,
-      cancelUrl: `${site}/#/shop`,
+      successUrl: `${site}/shop/order/${order.token}`,
+      cancelUrl: `${site}/shop`,
     });
     if (!session.url) throw new Error("Stripe gave no payment page");
     sqlite.prepare("UPDATE shop_orders SET session_id = ? WHERE id = ?").run(session.id, order.id);
@@ -375,6 +380,7 @@ export function startShop(): void {
   setInterval(run(everyMinute), Number(process.env.SHOP_POLL_MS) || 60_000);
   setInterval(run(findRefunds), 20 * 60_000 + 7_000);
   setTimeout(run(everyMinute), 5_000);
+  startIndexNow(listedBooks);
 
   // Copies the covers a few at a time, so shoppers rarely wait for one.
   let saving = false;
@@ -412,7 +418,7 @@ export function registerShopRoutes(app: Express): void {
       next(e);
     }
   };
-  app.get("/shop", (_req, res) => res.redirect("/#/shop"));
+  registerShopPages(app, listedBooks);
   app.get("/api/shop", route(() => ({ open: stripe.stripeConfigured() })));
   app.get("/api/shop/books", route((req) => ({
     open: stripe.stripeConfigured(),
@@ -430,6 +436,14 @@ export function registerShopRoutes(app: Express): void {
     } catch {
       res.set("Cache-Control", "no-store").redirect(row.photo); // the browser may have better luck
     }
+  });
+
+  // The cover on a white square. Google Shopping wants at least 500 by 500 pixels.
+  app.get("/api/shop/pictures/:file", async (req, res) => {
+    const row = sqlite.prepare("SELECT photo FROM garage_books WHERE id = ?").get(parseInt(String(req.params.file), 10)) as { photo: string } | undefined;
+    const file = row?.photo ? await savedCover(row.photo).catch(() => undefined) : null;
+    if (!file) return res.sendStatus(file === null ? 404 : 503);
+    res.set("Cache-Control", "public, max-age=2592000").type("jpeg").send(await squareCover(file));
   });
 
   // Each try holds books for half an hour, so one visitor gets a limited number.
