@@ -837,8 +837,8 @@ export function registerInventoryRoutes(app: Express) {
   };
   const syncQuietly = () => finderSheet.syncSheet().catch(() => {}); // kept and retried; the page shows the problem
 
-  // The stream display (/#/live) has no sign-in, so it gets genres, authors and titles only.
-  app.get("/api/stream", finderRoute(() => ({ genres: streamGenres(finder.finderData().books) })));
+  // The stream display (/#/live) has no sign-in, so it gets genres, authors, titles and covers only.
+  app.get("/api/stream", finderRoute(() => ({ genres: streamGenres(finder.streamBooks()) })));
 
   app.get("/api/finder", requireAdmin, finderRoute(() => ({ ...finder.finderData(), sheet: finderSheet.sheetStatus(), photos: photoReady() })));
 

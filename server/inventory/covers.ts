@@ -82,3 +82,26 @@ export async function saveSome(photos: string[], count: number): Promise<void> {
     }
   }
 }
+
+// Some of Open Library's pictures show no cover: a plain library binding, or its stand-in
+// logo. The stream display leaves those out. What was found is kept, so each is measured once.
+const LOOKED = path.join(DIR, "looked.json");
+const blank = new Map<string, boolean>();
+try {
+  for (const [key, is] of Object.entries(JSON.parse(fs.readFileSync(LOOKED, "utf8")))) blank.set(key, is === true);
+} catch { /* nothing looked at yet */ }
+
+export const isBlank = (photo: string) => blank.get(coverKey(photo)) === true;
+
+export async function findBlank(photos: string[], count: number): Promise<void> {
+  const next = Array.from(new Set(photos.map(coverKey))).filter((k) => known.get(k) && !blank.has(k)).slice(0, count);
+  for (const key of next) {
+    try {
+      const { entropy, sharpness } = await sharp(fileFor(key)).stats();
+      blank.set(key, sharpness < 0.6 || entropy < 2);
+    } catch {
+      blank.set(key, false); // can't be measured, so it's left alone
+    }
+  }
+  if (next.length) fs.writeFileSync(LOOKED, JSON.stringify(Object.fromEntries(blank)));
+}

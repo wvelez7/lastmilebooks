@@ -4,6 +4,7 @@ import { inventoryStore } from "./store";
 import { parseCsv } from "./ebayReport";
 import { isXlsx, readFirstSheet } from "./xlsx";
 import { readPounds } from "@shared/shop";
+import { coverKey, hasNoPicture, isBlank } from "./covers";
 
 // Books in the garage boxes for Whatnot (admin page at /#/finder). They have no
 // SKU and aren't listed anywhere, so they're kept apart from inventory_items.
@@ -54,6 +55,15 @@ export function finderData(): Pick<FinderData, "books" | "sales" | "uploadedAt">
     sales: sqlite.prepare("SELECT id, title, author, box, price, sold_at AS soldAt FROM garage_sales ORDER BY id DESC LIMIT 1000").all() as GarageSale[],
     uploadedAt: inventoryStore.getState(UPLOADED_KEY) ?? null,
   };
+}
+
+// For the stream display. Covers come from the same address the shop uses.
+export function streamBooks(): (GarageBook & { cover: string | null })[] {
+  const photos = new Map((sqlite.prepare("SELECT id, photo FROM garage_books WHERE photo != ''").all() as { id: number; photo: string }[]).map((r) => [r.id, r.photo]));
+  return finderData().books.map((b) => {
+    const photo = photos.get(b.id);
+    return { ...b, cover: photo && !hasNoPicture(photo) && !isBlank(photo) ? `/api/shop/covers/${b.id}?v=${coverKey(photo)}` : null };
+  });
 }
 
 interface Row extends Omit<GarageBook, "id" | "quantity"> {
