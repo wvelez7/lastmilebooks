@@ -211,6 +211,55 @@ export async function recheck(key: string): Promise<{ label: OrderLabel | null }
   return { label: null };
 }
 
+// A shop order's label can also be bought in Veeqo itself. Finding it here sends the
+// buyer their tracking number and stops the order waiting to ship. It also picks up
+// a tracking number that came after the label did.
+async function findShopLabels(): Promise<void> {
+  const waiting = sqlite
+    .prepare(
+      `SELECT m.key, l.order_key IS NOT NULL AS labelled FROM market_orders m
+       JOIN shop_orders s ON m.key = 'website:LMB-' || (1000 + s.id)
+       LEFT JOIN order_labels l ON l.order_key = m.key
+       WHERE m.status = 'needs_action' AND s.veeqo_id IS NOT NULL AND l.tracking IS NULL`,
+    )
+    .all() as { key: string; labelled: number }[];
+  for (const { key, labelled } of waiting) {
+    if (buying.has(key)) continue;
+    try {
+      if (!labelled) {
+        await open(key);
+        continue;
+      }
+      const { label } = await recheck(key);
+      if (!label?.tracking) continue;
+      sqlite.prepare("UPDATE order_labels SET tracking = ? WHERE order_key = ?").run(label.tracking, key);
+      await emailTracking(key, label.carrier, label.tracking);
+    } catch {
+      // Shown when someone opens the order, and tried again next time.
+    }
+  }
+}
+
+export function startShopLabels(): void {
+  if (!veeqo.veeqoConfigured()) return;
+  setTimeout(() => {
+    veeqo.prepareShop().then(
+      () => console.log("[shop] Veeqo is ready for website orders"),
+      (e: Error) => {
+        console.error("[shop] Veeqo isn't ready for website orders:", e.message);
+        inventoryStore.log("error", `Veeqo isn't ready for website orders: ${e.message}`);
+      },
+    );
+  }, 15_000);
+  let busy = false;
+  setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    await findShopLabels().catch((e) => console.error("[shop] labels:", e));
+    busy = false;
+  }, Number(process.env.SHOP_LABEL_MS) || 10 * 60_000);
+}
+
 // ---- Printing -----------------------------------------------------------------------
 
 // A phone prints a real page, not a download, and a page can't send the sign-in
