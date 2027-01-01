@@ -73,7 +73,7 @@ function AppRouter() {
     <Suspense fallback={<div dangerouslySetInnerHTML={{ __html: serverPage }} />}>
       <Switch>
         <Route path="/" component={Home} />
-        <Route path="/live" component={Live} />
+        <Route path="/live/:show?" component={Live} />
         <Route path="/shop/order/:token" component={ShopOrder} />
         <Route path="/shop/unsubscribe/:token?" component={ShopUnsubscribe} />
         <Route path="/shop/*?" component={Shop} />
