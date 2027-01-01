@@ -9,6 +9,7 @@ import {
   CalendarDays,
   ChevronRight,
   Info,
+  Mail,
   Package,
   RefreshCcw,
   Tags,
@@ -23,6 +24,7 @@ import { forgetAdminKey, readAdminKey, saveAdminKey } from "@/lib/adminKey";
 import { localDay, summarizeProfit } from "@shared/profitReport";
 import type { AccountCharge, ProfitRow, ProfitSettings, ProfitTotals } from "@shared/profitReport";
 import AdminNav from "@/components/AdminNav";
+import { downloadCsv, shortDate, today } from "@/lib/admin";
 
 // Main admin page: the numbers that matter from every other admin page, each
 // tile linking to its page. Not linked from the site; open /#/admin and enter
@@ -362,6 +364,7 @@ export default function Dashboard() {
               <RepricerTile r={data.repricer} />
               <ReturnsTile r={data.returns} />
               <PickupCountTile p={data.pickups} />
+              <SubscribersTile adminKey={adminKey} />
             </div>
 
             <PickupList p={data.pickups} />
@@ -581,6 +584,30 @@ function PickupCountTile({ p }: { p: Summary["pickups"] }) {
         </CardContent>
       </Card>
     </a>
+  );
+}
+
+// People who signed up for new arrivals in the shop. Only the owner's key can see them.
+function SubscribersTile({ adminKey }: { adminKey: string }) {
+  const [people, setPeople] = useState<{ email: string; signedUpAt: string; unsubscribe: string }[] | null>(null);
+  useEffect(() => {
+    fetch("/api/shop/subscribers", { headers: { "x-admin-key": adminKey } })
+      .then(async (r) => { if (r.ok) setPeople(await r.json()); })
+      .catch(() => {});
+  }, [adminKey]);
+  if (!people) return null;
+  const save = () => downloadCsv(`new-arrivals-list-${today()}.csv`, [["Email", "Signed up", "Unsubscribe link"], ...people.map((p) => [p.email, p.signedUpAt.slice(0, 10), p.unsubscribe])]);
+  return (
+    <Card className="h-full">
+      <CardHeader className="pb-2">
+        <CardTitle className="flex items-center gap-2 text-base"><Mail className="h-4 w-4 text-muted-foreground" aria-hidden />New arrivals list</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <Big value={String(people.length)} label={people.length === 1 ? "person signed up" : "people signed up"} />
+        <Line label="Latest" value={people[0] ? shortDate(people[0].signedUpAt) : "nobody yet"} />
+        {people.length > 0 && <Button variant="outline" size="sm" onClick={save}>Download list</Button>}
+      </CardContent>
+    </Card>
   );
 }
 

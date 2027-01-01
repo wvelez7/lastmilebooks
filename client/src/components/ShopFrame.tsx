@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { Search, ShoppingCart } from "lucide-react";
 import { DEPARTMENTS, FREE_SHIPPING_FROM, RETURNS } from "@shared/shop";
+import { Signup } from "@/components/Signup";
 import { usd } from "@/lib/shop";
 
 // The shop's own header and footer. Its colors are .shop-theme in index.css.
@@ -14,10 +15,11 @@ interface Props {
   children: ReactNode;
   search?: string; // what the page is showing results for
   department?: string;
+  signup?: boolean;
   cart?: { count: number; open: () => void };
 }
 
-export function ShopFrame({ children, search = "", department, cart }: Props) {
+export function ShopFrame({ children, search = "", department, signup = true, cart }: Props) {
   const [, go] = useLocation();
   const [words, setWords] = useState(search);
   useEffect(() => setWords(search), [search]);
@@ -57,6 +59,7 @@ export function ShopFrame({ children, search = "", department, cart }: Props) {
         <nav aria-label="Departments" className="border-t border-border">
           <ul ref={menu} className={`${WRAP} flex gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
             <li><Link href="/shop/all" aria-current={department === "all" ? "page" : undefined} className={tab(department === "all")}>All books</Link></li>
+            <li><Link href="/shop/bundles" aria-current={department === "bundles" ? "page" : undefined} className={tab(department === "bundles")}>Bundles</Link></li>
             {DEPARTMENTS.map((d) => <li key={d.slug}><Link href={`/shop/books/${d.slug}`} aria-current={department === d.slug ? "page" : undefined} className={tab(department === d.slug)}>{d.menu ?? d.name}</Link></li>)}
           </ul>
         </nav>
@@ -64,7 +67,9 @@ export function ShopFrame({ children, search = "", department, cart }: Props) {
 
       <main className="flex-1">{children}</main>
 
-      <footer className={`mt-16 bg-foreground text-sm text-background ${cart?.count ? "pb-20" : ""}`}>
+      {signup && <Signup />}
+
+      <footer className={`${signup ? "" : "mt-16"} bg-foreground text-sm text-background ${cart?.count ? "pb-20" : ""}`}>
         <div className={`${WRAP} grid gap-8 py-12 sm:grid-cols-2 lg:grid-cols-4`}>
           <div>
             <h2 className="font-serif text-base font-bold">Shipping</h2>
@@ -83,6 +88,7 @@ export function ShopFrame({ children, search = "", department, cart }: Props) {
             <ul className="mt-2 space-y-2 opacity-80">
               <li><a href="/" className="hover:underline" data-testid="link-home">Donate your books</a></li>
               <li><a href="/privacy.html" className="hover:underline">Privacy</a></li>
+              <li><Link href="/shop/unsubscribe" className="hover:underline">Stop new arrivals emails</Link></li>
             </ul>
           </div>
         </div>

@@ -149,6 +149,10 @@ Public pages at `/shop`; old `/#/shop` links still work. It sells the book finde
 - **Refunds** are made in Stripe. A full refund takes the order off the list within 20 minutes; undo the sale on the finder page to sell the book again.
 - **Sales tax** is added by Stripe Tax at checkout, for the states registered under Tax → Locations in Stripe. With none registered it is $0. Stripe's Tax settings need a head office address and a preset category (Books), or checkout fails. `STRIPE_TAX=off` stops it.
 
+`/shop/bundles` has ready-made sets from `shared/bundles.ts`. A set is a list of picks, best first; books in stock are taken until they reach the set's total ($30 unless it says otherwise), so a sold book is replaced by the next pick and a set that can't be filled disappears. Sets cost what their books cost.
+
+The "Get new arrivals" form keeps addresses in `shop_subscribers`. The Dashboard shows the count and downloads the list. Nothing sends email to it yet; any email must carry the person's unsubscribe link, which is in the download, and our mailing address.
+
 When the server starts it makes the product and delivery method shop orders use in Veeqo, and logs `[shop] Veeqo is ready for website orders` or what went wrong. Labels for shop orders can be bought on the Orders page or in Veeqo; ones bought in Veeqo are found within ten minutes, and the buyer is emailed the tracking number.
 
 ## ShopGoodwill finder

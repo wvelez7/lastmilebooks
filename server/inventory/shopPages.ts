@@ -1,4 +1,6 @@
 import type { Express } from "express";
+import { BUNDLES_TITLE, bundlePageTitle, bundlePath, bundlesFrom, isBundle } from "@shared/bundles";
+import type { Bundle } from "@shared/bundles";
 import { bookPageTitle, bookPath, DEPARTMENTS, FREE_SHIPPING_FROM, listPageTitle, RETURNS, SHOP_TITLE, shippingFor } from "@shared/shop";
 import type { ShopBook } from "@shared/shop";
 import { sqlite } from "../storage";
@@ -101,12 +103,30 @@ function listPage(name: string, path: string, books: ShopBook[]): ServerPage {
   };
 }
 
+const bundleLinks = (bundles: Bundle[]) =>
+  `<ul class="mt-6 grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">${bundles
+    .map((b) => `<li><a class="font-medium hover:underline" href="${bundlePath(b)}">${esc(b.name)}</a> <span class="text-sm text-muted-foreground">${b.books.length} books, ${usd(b.price)}</span></li>`)
+    .join("")}</ul>`;
+
+const bundlesPage = (bundles: Bundle[]): ServerPage => ({
+  title: BUNDLES_TITLE, path: "/shop/bundles", image: `${SITE}/shop-art/share.jpg`, data: [trail(["Shop", "/shop"], ["Book bundles", "/shop/bundles"])],
+  description: `Ready-made sets of used books: ${bundles.slice(0, 4).map((b) => b.name).join(", ")} and more. Sets of ${usd(FREE_SHIPPING_FROM)} or more ship free in the US.`,
+  html: `<div class="${WRAP} pt-8">${heading("Book bundles")}${bundleLinks(bundles)}</div>`,
+});
+
+const bundlePage = (b: Bundle): ServerPage => ({
+  title: bundlePageTitle(b), path: bundlePath(b), image: picture(b.books[0]), data: [trail(["Shop", "/shop"], ["Book bundles", "/shop/bundles"], [b.name, bundlePath(b)])],
+  description: `${b.about} ${b.books.length} used books for ${usd(b.price)}${b.price >= FREE_SHIPPING_FROM ? ", with free US shipping" : ""}.`,
+  html: `<div class="${WRAP} pt-8">${heading(b.name)}<p class="mt-2">${esc(b.about)}</p><p class="mt-5 text-4xl font-bold tabular-nums">${usd(b.price)}</p>${links(b.books)}</div>`,
+});
+
 function frontPage(books: ShopBook[]): ServerPage {
   return {
     title: SHOP_TITLE, path: "/shop", image: `${SITE}/shop-art/share.jpg`,
     description: `Used books for $3 to $5: thrillers, World War II and military history, historical fiction, biography and more. Free US shipping on orders of ${usd(FREE_SHIPPING_FROM)} or more.`,
     html: `<div class="${WRAP} pt-8">${heading("Used books, $5 and under")}<p class="mt-2">Most paperbacks are $3. Spend ${usd(FREE_SHIPPING_FROM)} and shipping is free.</p>
 <p class="mt-2"><a class="underline" href="/shop/all">Shop all books</a></p>
+<h2 class="mt-12 font-serif text-2xl font-bold tracking-tight md:text-3xl"><a href="/shop/bundles">Book bundles</a></h2>${bundleLinks(bundlesFrom(books))}
 ${DEPARTMENTS.map((d) => ({ d, has: books.filter(d.has) })).filter((x) => x.has.length).map(({ d, has }) => `<h2 class="mt-12 font-serif text-2xl font-bold tracking-tight md:text-3xl"><a href="/shop/books/${d.slug}">${esc(d.name)}</a></h2>${links(has.slice(0, 8))}`).join("")}</div>`,
   };
 }
@@ -126,6 +146,13 @@ function pageFor(path: string, all: ShopBook[]): { page: ServerPage; status: num
   if (view === "all") return ok(listPage("All books", "/shop/all", books));
   if (view === "search") return ok(plain("Search", "/shop"));
   if (view === "order") return ok(plain("Your order", "/shop"));
+  if (view === "unsubscribe") return ok(plain("Stop new arrivals emails", "/shop"));
+  if (view === "bundles" && !value) return ok(bundlesPage(bundlesFrom(books)));
+  if (view === "bundle") {
+    const b = bundlesFrom(books).find((b) => b.slug === value);
+    if (b) return ok(bundlePage(b));
+    if (isBundle(value)) return ok(plain("Book bundles", "/shop/bundles")); // can't be filled right now
+  }
   if (view === "books") {
     const d = DEPARTMENTS.find((d) => d.slug === value);
     if (d) return ok(listPage(d.name, `/shop/books/${d.slug}`, books.filter(d.has)));
@@ -155,7 +182,7 @@ export function withPage(index: string, page?: ServerPage): string {
   ].filter(Boolean).join("\n    ");
   const body = page.html && `<div class="shop-theme flex min-h-screen flex-col"><p class="bg-foreground px-4 py-2 text-center text-sm font-medium text-background">Free shipping on orders of ${usd(FREE_SHIPPING_FROM)} or more</p>
 <header class="border-b border-border bg-background"><div class="${WRAP} py-3 md:py-4"><a href="/shop" class="font-serif text-xl font-extrabold leading-none tracking-tight md:text-2xl">Last Mile Books</a></div>
-<nav class="border-t border-border"><ul class="${WRAP} flex gap-6 overflow-x-auto">${[["/shop/all", "All books"], ...DEPARTMENTS.map((d) => [`/shop/books/${d.slug}`, d.menu ?? d.name])].map(([to, name]) => `<li><a class="block whitespace-nowrap py-3 text-sm font-semibold" href="${to}">${esc(name)}</a></li>`).join("")}</ul></nav></header>
+<nav class="border-t border-border"><ul class="${WRAP} flex gap-6 overflow-x-auto">${[["/shop/all", "All books"], ["/shop/bundles", "Bundles"], ...DEPARTMENTS.map((d) => [`/shop/books/${d.slug}`, d.menu ?? d.name])].map(([to, name]) => `<li><a class="block whitespace-nowrap py-3 text-sm font-semibold" href="${to}">${esc(name)}</a></li>`).join("")}</ul></nav></header>
 <main class="flex-1">${page.html}</main></div>`;
   // Functions, because "$5" in a replacement string means something else.
   return index
@@ -171,7 +198,7 @@ export function withPage(index: string, page?: ServerPage): string {
 
 function addresses(all: ShopBook[]): string[] {
   const books = all.filter((b) => b.photo);
-  return ["/shop", "/shop/all", ...DEPARTMENTS.filter((d) => books.some(d.has)).map((d) => `/shop/books/${d.slug}`), ...books.map(bookPath)].map((p) => SITE + p);
+  return ["/shop", "/shop/all", "/shop/bundles", ...bundlesFrom(books).map(bundlePath), ...DEPARTMENTS.filter((d) => books.some(d.has)).map((d) => `/shop/books/${d.slug}`), ...books.map(bookPath)].map((p) => SITE + p);
 }
 
 const XML = '<?xml version="1.0" encoding="UTF-8"?>\n';

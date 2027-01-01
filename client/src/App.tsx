@@ -23,6 +23,7 @@ import Goodwill from "@/pages/Goodwill";
 // Loaded only when opened, so the public site stays light.
 const Shop = lazy(() => import("@/pages/Shop"));
 const ShopOrder = lazy(() => import("@/pages/ShopOrder"));
+const ShopUnsubscribe = lazy(() => import("@/pages/ShopUnsubscribe"));
 const Scout = lazy(() => import("@/pages/Scout"));
 const Finder = lazy(() => import("@/pages/Finder"));
 const Whatnot = lazy(() => import("@/pages/Whatnot"));
@@ -72,6 +73,7 @@ function AppRouter() {
       <Switch>
         <Route path="/" component={Home} />
         <Route path="/shop/order/:token" component={ShopOrder} />
+        <Route path="/shop/unsubscribe/:token?" component={ShopUnsubscribe} />
         <Route path="/shop/*?" component={Shop} />
         <Route component={NotFound} />
       </Switch>

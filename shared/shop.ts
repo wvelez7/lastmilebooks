@@ -113,6 +113,12 @@ export const checkoutSchema = z.object({
   previous: z.string().max(100).nullish(), // the same shopper's last try, which still holds books
 });
 
+// The "Get new arrivals" list. What people agree to is saved with each signup.
+export const SIGNUP_CONSENT = "By signing up, you agree to get emails about new books from Last Mile Books. You can unsubscribe at any time.";
+const email = z.string().trim().toLowerCase().max(254).email();
+export const signupSchema = z.object({ email, website: z.string().max(500).optional() });
+export const unsubscribeSchema = z.union([z.object({ token: z.string().min(10).max(100) }), z.object({ email })]);
+
 export type ShopOrderStatus = "open" | "paid" | "expired";
 export interface ShopOrderView {
   status: ShopOrderStatus;
