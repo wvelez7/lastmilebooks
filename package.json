@@ -8,6 +8,7 @@
     "build": "tsx script/build.ts",
     "start": "NODE_ENV=production node dist/index.cjs",
     "check": "tsc",
+    "test:calendar": "node --test calendar/test/app.test.js",
     "db:push": "drizzle-kit push"
   },
   "engines": {

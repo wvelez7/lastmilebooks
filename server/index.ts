@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "node:http";
+import { privateCalendar, startPrivateCalendar } from "./privateCalendar";
 
 const app = express();
 const httpServer = createServer(app);
@@ -13,6 +14,8 @@ declare module "http" {
     rawBody: unknown;
   }
 }
+
+app.use(privateCalendar);
 
 app.use(
   express.json({
@@ -102,6 +105,7 @@ app.use((req, res, next) => {
     },
     () => {
       log(`serving on port ${port}`);
+      startPrivateCalendar();
     },
   );
 })();
