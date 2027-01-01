@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Check, ChevronLeft, ChevronRight, ShoppingCart, X } from "lucide-react";
+import { BUNDLES_TITLE, bundlePageTitle, bundlePath, bundlesFrom, isBundle } from "@shared/bundles";
+import type { Bundle } from "@shared/bundles";
 import { findBooks, readRequest, searchWords } from "@shared/finder";
 import { bookPageTitle, bookPath, DEPARTMENTS, FREE_SHIPPING_FROM, listPageTitle, MAX_BOOKS, SHOP_TITLE } from "@shared/shop";
 import type { ShopBook } from "@shared/shop";
+import { AddBundle, BundleGrid } from "@/components/Bundles";
 import { ShopFrame } from "@/components/ShopFrame";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -16,6 +19,8 @@ import { lastCheckout, rememberCheckout, shuffled, totals, usd, useCart, useShop
 //   /shop                  front page
 //   /shop/all              every book with a picture
 //   /shop/books/:slug      a department
+//   /shop/bundles          ready-made sets, from shared/bundles.ts
+//   /shop/bundle/:slug     one set
 //   /shop/search/:words    search
 //   /shop/book/:id-title   one book
 
@@ -55,7 +60,7 @@ function FreeShipping({ subtotal }: { subtotal: number }) {
   const left = FREE_SHIPPING_FROM - subtotal;
   return (
     <div>
-      <p className="text-sm font-medium">{left <= 0 ? "Your order ships free." : `Add ${usd(left)} more for free shipping.`}</p>
+      <p className="text-sm font-medium">{left <= 0 ? "Your order ships free." : subtotal === 0 ? `Spend ${usd(FREE_SHIPPING_FROM)} and shipping is free.` : `You're ${usd(left)} away from free shipping.`}</p>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary">
         <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, (subtotal / FREE_SHIPPING_FROM) * 100)}%` }} />
       </div>
@@ -63,7 +68,7 @@ function FreeShipping({ subtotal }: { subtotal: number }) {
   );
 }
 
-interface Shelf { has: (id: number) => boolean; full: boolean; add: (id: number) => void; remove: (id: number) => void; broken: Set<number>; markBroken: (id: number) => void }
+interface Shelf { has: (id: number) => boolean; full: boolean; add: (id: number) => void; addAll: (ids: number[]) => void; room: number; remove: (id: number) => void; broken: Set<number>; markBroken: (id: number) => void }
 
 function AddButton({ book: b, shelf, big }: { book: ShopBook; shelf: Shelf; big?: boolean }) {
   const size = big ? "lg" : "default";
@@ -123,7 +128,7 @@ const TILES = [
 ];
 const departmentOf = (slug: string) => DEPARTMENTS.find((d) => d.slug === slug)!;
 
-function FrontPage({ pictured, shelf }: { pictured: ShopBook[]; shelf: Shelf }) {
+function FrontPage({ pictured, bundles, shelf }: { pictured: ShopBook[]; bundles: Bundle[]; shelf: Shelf }) {
   // Each row takes books that the rows above it don't show.
   const rows = useMemo(() => {
     const used = new Set<number>();
@@ -151,6 +156,15 @@ function FrontPage({ pictured, shelf }: { pictured: ShopBook[]; shelf: Shelf }) 
       </section>
 
       {row(0)}
+      {bundles.length > 0 && (
+        <section className={`${WRAP} mt-12`}>
+          <div className="flex items-end justify-between gap-4">
+            <h2 className="font-serif text-2xl font-bold tracking-tight md:text-3xl">Book bundles</h2>
+            <Link href="/shop/bundles" className="text-sm font-semibold underline underline-offset-4 hover:text-primary">View all<span className="sr-only"> bundles</span></Link>
+          </div>
+          <BundleGrid bundles={bundles.slice(0, 3)} />
+        </section>
+      )}
       <section className={`${WRAP} mt-12`}>
         <h2 className="font-serif text-2xl font-bold tracking-tight md:text-3xl">Shop by subject</h2>
         <ul className="mt-5 grid grid-cols-2 gap-4 md:gap-6 lg:grid-cols-4">
@@ -237,7 +251,26 @@ function BookList({ title, books, note, shelf, searching }: { title: string; boo
   );
 }
 
-function BookPage({ book: b, pictured, shelf }: { book: ShopBook; pictured: ShopBook[]; shelf: Shelf }) {
+function BundlePage({ bundle: b, shelf }: { bundle: Bundle; shelf: Shelf }) {
+  const { shipping } = totals(b.books);
+  return (
+    <div className={`${WRAP} pt-8`}>
+      <Link href="/shop/bundles" className="text-sm font-semibold underline underline-offset-4 hover:text-primary">All bundles</Link>
+      <h1 className="mt-3 font-serif text-3xl font-extrabold tracking-tight md:text-4xl">{b.name}</h1>
+      <p className="mt-2 max-w-xl">{b.about}</p>
+      <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <p className="text-4xl font-bold tabular-nums">{usd(b.price)}</p>
+        <AddBundle bundle={b} has={shelf.has} room={shelf.room} add={shelf.addAll} />
+      </div>
+      <p className="mt-3 text-sm text-muted-foreground">{b.books.length} used books. {shipping === 0 ? "Shipping is free." : `Shipping is ${usd(shipping)} for this set, and free on orders of ${usd(FREE_SHIPPING_FROM)} or more.`} You can take out any you don't want in the cart.</p>
+      <ul className="mt-8 grid grid-cols-2 gap-x-4 gap-y-10 border-t border-border pt-8 sm:grid-cols-3 md:gap-x-6 lg:grid-cols-4 xl:grid-cols-5">
+        {b.books.map((x) => <li key={x.id}><BookCard book={x} shelf={shelf} /></li>)}
+      </ul>
+    </div>
+  );
+}
+
+function BookPage({ book: b, pictured, bundle, shelf }: { book: ShopBook; pictured: ShopBook[]; bundle?: Bundle; shelf: Shelf }) {
   const departments = DEPARTMENTS.filter((d) => d.has(b));
   const near = departments[departments.length > 1 && departments[0].slug === "world-war-2" ? 1 : 0];
   const alike = useMemo(() => {
@@ -263,6 +296,7 @@ function BookPage({ book: b, pictured, shelf }: { book: ShopBook; pictured: Shop
             <dt className="text-muted-foreground">In stock</dt><dd className="font-medium">{b.quantity === 1 ? "1 copy" : `${b.quantity} copies`}</dd>
             {departments.length > 0 && <><dt className="text-muted-foreground">Find it in</dt><dd className="flex flex-wrap gap-x-4 gap-y-1">{departments.map((d) => <Link key={d.slug} href={`/shop/books/${d.slug}`} className="font-medium underline underline-offset-4 hover:text-primary">{d.name}</Link>)}</dd></>}
           </dl>
+          {bundle && <p className="mt-5 text-sm">Also in a bundle: <Link href={bundlePath(bundle)} className="font-medium underline underline-offset-4 hover:text-primary">{bundle.name}, {bundle.books.length} books for {usd(bundle.price)}</Link></p>}
           {b.photo && !shelf.broken.has(b.id) && <p className="mt-5 text-xs text-muted-foreground">This is a stock picture. Your copy may be a different printing.</p>}
         </div>
       </div>
@@ -286,6 +320,8 @@ export default function Shop() {
   const byId = useMemo(() => new Map(books.map((b) => [b.id, b])), [books]);
   const pictured = useMemo(() => books.filter((b) => b.photo && !broken.has(b.id)), [books, broken]);
   const department = view === "books" ? DEPARTMENTS.find((d) => d.slug === value) : undefined;
+  const bundles = useMemo(() => bundlesFrom(books), [books]);
+  const bundle = view === "bundle" ? bundles.find((b) => b.slug === value) : undefined;
   const search = view === "search" ? value.trim() : "";
   const book = view === "book" ? byId.get(parseInt(value, 10)) : undefined;
 
@@ -294,8 +330,8 @@ export default function Shop() {
   useEffect(() => {
     if (view === "book" && !book) return; // not loaded yet, or gone: the server's title is right
     const list = department?.name ?? (view === "all" ? "All books" : "");
-    document.title = book ? bookPageTitle(book) : search ? `Search: ${search} | Last Mile Books` : list ? listPageTitle(list) : SHOP_TITLE;
-  }, [book, department?.name, search, view]);
+    document.title = bundle ? bundlePageTitle(bundle) : view === "bundles" ? BUNDLES_TITLE : book ? bookPageTitle(book) : search ? `Search: ${search} | Last Mile Books` : list ? listPageTitle(list) : SHOP_TITLE;
+  }, [book, bundle, department?.name, search, view]);
   useEffect(() => {
     window.scrollTo(0, 0);
     // The browser's Back button can bring this page back as it was left, mid-checkout.
@@ -327,10 +363,20 @@ export default function Shop() {
     has: (id) => cart.ids.includes(id),
     full: inCart.length >= MAX_BOOKS,
     add: (id) => cart.set([...inCart.map((b) => b.id).filter((x) => x !== id), id]),
+    addAll: (ids) => cart.set([...inCart.map((b) => b.id).filter((x) => !ids.includes(x)), ...ids]),
+    room: MAX_BOOKS - inCart.length,
     remove: (id) => cart.set(cart.ids.filter((x) => x !== id)),
     broken, markBroken,
   };
   const remove = shelf.remove;
+  // Books like the ones in the cart, for an order that isn't at free shipping yet.
+  const near = useMemo(() => {
+    const picked = cart.ids.flatMap((id) => byId.get(id) ?? []);
+    const like = DEPARTMENTS.filter((d) => picked.some(d.has));
+    const sets = bundles.filter((x) => x.books.some((b) => cart.ids.includes(b.id)));
+    const score = (b: ShopBook) => (picked.some((p) => p.author && p.author === b.author) ? 100 : 0) + (sets.some((x) => x.books.includes(b)) ? 10 : 0) + like.filter((d) => d.has(b)).length;
+    return picked.length ? shuffled(pictured.filter((b) => !cart.ids.includes(b.id)), "cart").map((b) => ({ b, n: score(b) })).sort((x, y) => y.n - x.n).slice(0, 3).map((x) => x.b) : [];
+  }, [cart.ids, byId, pictured, bundles]);
 
   const pay = async () => {
     setPaying(true);
@@ -374,7 +420,7 @@ export default function Shop() {
       return <BookList key={path} title={`Results for “${search}”`} books={found.list} shelf={shelf} searching
         note={found.close && found.list.length ? "No book matches all of that. These are the closest." : undefined} />;
     }
-    if (book) return <BookPage key={book.id} book={book} pictured={pictured} shelf={shelf} />;
+    if (book) return <BookPage key={book.id} book={book} pictured={pictured} bundle={bundles.find((x) => x.books.includes(book))} shelf={shelf} />;
     if (view === "book") {
       return (
         <div className="px-4 py-24 text-center">
@@ -384,11 +430,21 @@ export default function Shop() {
       );
     }
     if (department || view === "all") return <BookList key={path} title={department?.name ?? "All books"} books={listed} shelf={shelf} />;
-    return <FrontPage pictured={pictured} shelf={shelf} />;
+    if (bundle) return <BundlePage key={bundle.slug} bundle={bundle} shelf={shelf} />;
+    if (view === "bundles" || view === "bundle") {
+      return (
+        <div className={`${WRAP} pt-8`}>
+          <h1 className="font-serif text-3xl font-extrabold tracking-tight md:text-4xl">Book bundles</h1>
+          <p className="mt-2 max-w-xl">{view === "bundle" && isBundle(value) ? "A book in that bundle just sold, so we can't fill it right now. Here are the others." : `Sets we picked from the shelves. Most come to ${usd(FREE_SHIPPING_FROM)} or a little more, so they ship free.`}</p>
+          <BundleGrid bundles={bundles} />
+        </div>
+      );
+    }
+    return <FrontPage pictured={pictured} bundles={bundles} shelf={shelf} />;
   };
 
   return (
-    <ShopFrame search={search} department={department?.slug ?? (view === "all" ? "all" : undefined)} cart={{ count: inCart.length, open: () => setOpen(true) }}>
+    <ShopFrame search={search} department={department?.slug ?? (view === "all" ? "all" : view.startsWith("bundle") ? "bundles" : undefined)} cart={{ count: inCart.length, open: () => setOpen(true) }}>
       {data && !data.open && <p className="bg-secondary px-4 py-3 text-center text-sm font-medium">Checkout opens soon. You can look around and fill a cart until then.</p>}
       {page()}
 
@@ -429,6 +485,20 @@ export default function Shop() {
                 </li>
               ))}
             </ul>
+            {sum.shipping > 0 && near.length > 0 && !shelf.full && (
+              <section className="border-t border-border py-4">
+                <h3 className="text-sm font-bold">Add one of these to get closer</h3>
+                <ul className="mt-1">
+                  {near.map((b) => (
+                    <li key={b.id} className="flex items-center gap-3 py-2">
+                      <Cover book={b} small broken={broken.has(b.id)} onBroken={markBroken} className="h-14 w-10 shrink-0" />
+                      <p className="min-w-0 flex-1 text-sm font-medium leading-snug"><span className="line-clamp-2">{b.title}</span><span className="block truncate text-xs font-normal text-muted-foreground">{b.author}</span></p>
+                      <Button variant="outline" size="sm" className="min-h-10 shrink-0" aria-label={`Add ${b.title} for ${usd(b.price)}`} onClick={() => shelf.add(b.id)}>Add, {usd(b.price)}</Button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
           </div>
           {inCart.length > 0 && (
             <div className="space-y-3 border-t border-border px-5 py-4">
