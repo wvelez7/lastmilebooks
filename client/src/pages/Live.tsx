@@ -20,14 +20,16 @@ const TALL_TURN = 24;
 const REST = 3500; // ms to read the first and last screens
 
 // Only genres someone ticked or unticked are saved, so a new one in the sheet shows up by itself.
-interface Saved { speed: Speed; picks: Partial<Record<ShowSlug, Record<string, boolean>>> }
+interface Promo { text: string; on: boolean }
+interface Saved { speed: Speed; picks: Partial<Record<ShowSlug, Record<string, boolean>>>; promos: Promo[] }
+const PROMOS: Promo[] = [{ text: "$2 per book", on: false }, { text: "$8 for 5 books", on: false }];
 const SAVED_KEY = "lmb_stream_shows";
 function readSaved(): Saved {
   try {
     const s = JSON.parse(localStorage.getItem(SAVED_KEY) ?? "{}");
-    return { speed: s.speed in SPEEDS ? s.speed : "Normal", picks: s.picks ?? {} };
+    return { speed: s.speed in SPEEDS ? s.speed : "Normal", picks: s.picks ?? {}, promos: Array.isArray(s.promos) ? s.promos : PROMOS };
   } catch {
-    return { speed: "Normal", picks: {} };
+    return { speed: "Normal", picks: {}, promos: PROMOS };
   }
 }
 const inShow = (g: StreamGenre, show: ShowSlug, saved: Saved) => saved.picks[show]?.[g.name] ?? (show === "all" || g.shows.includes(show));
@@ -169,16 +171,58 @@ function Authors({ turn, speed, paused, onDone }: { turn: Turn; speed: number; p
   );
 }
 
-function ShowPicker({ genres, saved, onPick }: { genres: StreamGenre[] | undefined; saved: Saved; onPick: (show: ShowSlug) => void }) {
+// The prices on screen. Any number can be on, and new ones stay in the list for next time.
+function PromoPicker({ saved, save, dark }: { saved: Saved; save: (s: Saved) => void; dark?: boolean }) {
+  const [text, setText] = useState("");
+  const set = (promos: Promo[]) => save({ ...saved, promos });
+  const add = () => {
+    const t = text.trim();
+    if (!t) return;
+    set([...saved.promos.filter((p) => p.text.toLowerCase() !== t.toLowerCase()), { text: t, on: true }]);
+    setText("");
+  };
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Prices to show">
+        {saved.promos.map((p) => (
+          <span key={p.text} className={`inline-flex items-center rounded-full border-2 ${p.on ? "border-[#ffd873] bg-[#ffd873] text-black" : dark ? "border-white/40" : "border-input"}`}>
+            <button type="button" aria-pressed={p.on} className="min-h-11 py-1 pl-5 pr-2 text-lg font-bold" onClick={() => set(saved.promos.map((x) => (x === p ? { ...p, on: !p.on } : x)))}>
+              {p.on ? "✓ " : ""}{p.text}
+            </button>
+            <button type="button" aria-label={`Remove ${p.text}`} className="min-h-11 min-w-11 pr-2 text-xl opacity-60 hover:opacity-100" onClick={() => set(saved.promos.filter((x) => x !== p))}>×</button>
+          </span>
+        ))}
+      </div>
+      <form className="flex max-w-md gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <input
+          aria-label="Add a price or promo"
+          placeholder="Add another, like $5 for 3 books"
+          maxLength={32}
+          autoComplete="off"
+          className={`min-h-11 min-w-0 flex-1 rounded-lg border-2 bg-transparent px-3 text-base ${dark ? "border-white/40 placeholder:text-white/60" : "border-input"}`}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button type="submit" className={`min-h-11 rounded-lg border-2 px-5 font-bold ${dark ? "border-white/40" : "border-input"}`}>Add</button>
+      </form>
+    </div>
+  );
+}
+
+function ShowPicker({ genres, saved, save, onPick }: { genres: StreamGenre[] | undefined; saved: Saved; save: (s: Saved) => void; onPick: (show: ShowSlug) => void }) {
   return (
     <main className="flex min-h-[100dvh] flex-col justify-center gap-6 px-4 py-8 text-white sm:px-10" style={{ backgroundColor: COLORS[0] }}>
-      <h1 className="font-serif text-4xl font-bold sm:text-5xl">Which show are you starting?</h1>
+      <section className="space-y-3">
+        <h1 className="font-serif text-3xl font-bold sm:text-4xl">What's the price today?</h1>
+        <PromoPicker saved={saved} save={save} dark />
+      </section>
+      <h2 className="font-serif text-3xl font-bold sm:text-4xl">Which show are you starting?</h2>
       <div className="grid gap-3 sm:grid-cols-2">
         {SHOWS.map((s, i) => (
           <button
             key={s.slug}
             type="button"
-            className={`min-h-24 rounded-xl border-2 border-white/30 px-6 py-4 text-left text-2xl font-bold hover:border-white focus-visible:border-white sm:min-h-32 sm:text-3xl ${s.slug === "all" ? "sm:col-span-2" : ""}`}
+            className={`min-h-20 rounded-xl border-2 border-white/30 px-6 py-4 text-left text-2xl font-bold hover:border-white focus-visible:border-white sm:min-h-24 sm:text-3xl ${s.slug === "all" ? "sm:col-span-2" : ""}`}
             style={{ backgroundColor: COLORS[(i + 1) % COLORS.length] }}
             onClick={() => onPick(s.slug)}
           >
@@ -203,7 +247,7 @@ export default function Live() {
       localStorage.setItem(SAVED_KEY, JSON.stringify(s));
     } catch { /* private window: it lasts until the page closes */ }
   };
-  if (!show) return <ShowPicker genres={data?.genres} saved={saved} onPick={(slug) => { timerEnd(true); go(`/live/${slug}`); }} />;
+  if (!show) return <ShowPicker genres={data?.genres} saved={saved} save={save} onPick={(slug) => { timerEnd(true); go(`/live/${slug}`); }} />;
   // Keyed, so each show starts from its own beginning.
   return <Display key={show.slug} show={show} data={data} isError={isError} saved={saved} save={save} go={go} />;
 }
@@ -218,6 +262,7 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
   const [hint, setHint] = useState(true);
   const places = useRef(new Map<string, number>()); // how far down each genre's list it has got
 
+  const promos = saved.promos.filter((p) => p.on);
   const all = data?.genres ?? [];
   const on = all.filter((g) => inShow(g, show.slug, saved));
 
@@ -253,9 +298,15 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
         <Timer end={end} onReset={() => setEnd(timerEnd(true))} />
         {turn ? (
           <div key={turn.n} className="flex min-h-0 flex-1 animate-in flex-col gap-[2vh] px-[5vw] pt-[3vh] duration-700 fade-in landscape:flex-row landscape:gap-[4vw]">
-            <header className="shrink-0 border-b-4 border-[#ffd873] pb-[2vh] landscape:flex landscape:w-[38%] landscape:flex-col landscape:justify-center landscape:border-b-0 landscape:border-r-4 landscape:pr-[3vw]">
+            <header className="shrink-0 border-b-4 border-[#ffd873] pb-[2vh] landscape:flex landscape:w-[38%] landscape:flex-col landscape:justify-center landscape:border-b-0 landscape:border-r-4 landscape:pb-[3vh] landscape:pr-[3vw] landscape:pt-[17vh]">
               <p className="text-[min(5vw,3.5vh)] font-medium text-[#ffd873] landscape:text-[min(2.6vw,5vh)]">{show.name}</p>
-              <h1 className="text-balance font-serif text-[min(13vw,9vh)] font-bold leading-none landscape:text-[min(6.4vw,15vh)]">{turn.genre}</h1>
+              <h1 className="text-balance font-serif text-[min(13vw,9vh)] font-bold leading-none landscape:text-[min(5.6vw,11vh)]">{turn.genre}</h1>
+              <div className="mt-[1.5vh] flex flex-wrap items-center gap-x-[3vw] gap-y-[1vh] landscape:mt-[3vh] landscape:flex-col landscape:items-start">
+                {promos.map((p) => (
+                  <p key={p.text} className={`rounded-[0.2em] bg-[#ffd873] px-[0.4em] py-[0.1em] font-bold leading-[1.2] text-black ${promos.length > 2 ? "text-[min(4.6vw,3.2vh)] landscape:text-[min(2.6vw,5vh)]" : "text-[min(6.2vw,4.2vh)] landscape:text-[min(3.7vw,7.5vh)]"}`}>{p.text}</p>
+                ))}
+                <p className="text-balance text-[min(4.6vw,3vh)] font-medium leading-tight landscape:text-[min(2.3vw,4.6vh)]">Buy more {show.slug === "dvds" ? "DVDs" : "books"} to save on shipping</p>
+              </div>
             </header>
             <Authors turn={turn} speed={SPEEDS[saved.speed]} paused={paused || settings} onDone={advance} />
           </div>
@@ -283,6 +334,10 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
             <Button className="min-h-11" onClick={() => { setPaused(!paused); setSettings(false); }}>{paused ? "Start scrolling" : "Pause scrolling"}</Button>
             <Button variant="outline" className="min-h-11" onClick={() => { setEnd(timerEnd(true)); setSettings(false); }}>Reset timer</Button>
             {document.fullscreenEnabled && <Button variant="outline" className="min-h-11" onClick={() => { fullScreen(); setSettings(false); }}>{document.fullscreenElement ? "Leave full screen" : "Full screen"}</Button>}
+          </div>
+          <div className="space-y-2">
+            <p className="font-medium">Prices on screen</p>
+            <PromoPicker saved={saved} save={save} />
           </div>
           <div className="space-y-2">
             <p className="font-medium" id="stream-speed">Speed</p>
