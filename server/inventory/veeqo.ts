@@ -223,3 +223,84 @@ export async function labelPdf(shipmentId: number): Promise<Buffer> {
   if (pdf.subarray(0, 5).toString("latin1") !== "%PDF-") throw new VeeqoError("Veeqo has no label file for this shipment yet. Try again in a minute", 200);
   return pdf;
 }
+
+// ---- Orders from our own shop -----------------------------------------------------
+// Marketplaces send Veeqo their orders; the shop's have to be made here.
+// https://developers.veeqo.com/guides/create-an-order
+
+export interface ShopOrderForVeeqo {
+  number: string;
+  email: string;
+  phone: string | null;
+  name: string;
+  address: { line1: string; line2: string | null; city: string; state: string; zip: string; country: string };
+  lines: { price: number; quantity: number }[]; // dollars
+  shipping: number;
+  note: string;
+}
+
+const SHOP_SKU = "WEBSITE-BOOK";
+
+async function directStore(): Promise<number> {
+  const stores = await json<{ id: number; type_code: string }[]>("GET", "/channels?type_code=direct&page_size=100");
+  const store = stores.find((s) => s.type_code === "direct");
+  if (!store) throw new VeeqoError('Veeqo has no store for website orders. In Veeqo, add a store of the type "Direct" or "Phone"', 200);
+  return store.id;
+}
+
+async function mediaMail(): Promise<number> {
+  const all = await json<{ id: number; name: string }[]>("GET", "/delivery_methods?page_size=100");
+  return (all.find((m) => /media mail/i.test(m.name)) ?? (await json<{ id: number }>("POST", "/delivery_methods", { name: "USPS Media Mail", cost: "0.0" }))).id;
+}
+
+// Every shop book is this one product with endless stock: the real stock is the
+// book sheet, and each order's note names the books.
+async function shopProduct(): Promise<number> {
+  type Product = { sellables: { id: number; sku_code: string | null }[] };
+  const ours = (ps: Product[]) => ps.flatMap((p) => p.sellables ?? []).find((s) => s.sku_code === SHOP_SKU)?.id;
+  let id = ours(await json<Product[]>("GET", `/products?${new URLSearchParams({ query: SHOP_SKU, page_size: "25" })}`));
+  if (!id) {
+    id = ours([await json<Product>("POST", "/products", {
+      product: { title: "Used book (website shop)", product_variants_attributes: [{ title: "Used book", sku_code: SHOP_SKU, price: 5 }] },
+    })]);
+    if (!id) throw new VeeqoError("Veeqo's answer couldn't be read", 200);
+  }
+  for (const w of await json<{ id: number }[]>("GET", "/warehouses?page_size=100")) {
+    await json("PUT", `/sellables/${id}/warehouses/${w.id}/stock_entry`, { stock_entry: { physical_stock_level: 0, infinite: true } });
+  }
+  return id;
+}
+
+async function customer(o: ShopOrderForVeeqo, address: object): Promise<number> {
+  const known = (await json<{ id: number; email: string | null }[]>("GET", `/customers?${new URLSearchParams({ query: o.email, page_size: "25" })}`))
+    .find((c) => c.email?.toLowerCase() === o.email.toLowerCase());
+  if (known) return known.id;
+  return (await json<{ id: number }>("POST", "/customers", {
+    customer: { email: o.email, customer_type: "retail", ...(o.phone ? { phone: o.phone } : {}), billing_address_attributes: address },
+  })).id;
+}
+
+// Looked up by number first, so trying again can't make a second one.
+export async function createShopOrder(o: ShopOrderForVeeqo): Promise<number> {
+  const made = (await searchOrders(o.number)).find((v) => v.number === o.number);
+  if (made) return made.id;
+  const [channel, method, sellable] = [await directStore(), await mediaMail(), await shopProduct()];
+  const [first, ...rest] = o.name.trim().split(/\s+/);
+  const address = {
+    first_name: first, last_name: rest.join(" ") || "-", address1: o.address.line1, address2: o.address.line2 ?? "",
+    city: o.address.city, state: o.address.state, zip: o.address.zip, country: o.address.country,
+  };
+  const buyer = await customer(o, address);
+  const order = await json<{ id: number }>("POST", "/orders", {
+    order: {
+      number: o.number, channel_id: channel, customer_id: buyer, delivery_method_id: method, delivery_cost: o.shipping,
+      send_notification_email: false,
+      deliver_to_attributes: { ...address, customer_id: buyer, ...(o.phone ? { phone: o.phone } : {}) },
+      line_items_attributes: o.lines.map((l) => ({ sellable_id: sellable, price_per_unit: l.price, quantity: l.quantity, tax_rate: 0 })),
+      payment_attributes: { payment_type: "credit_card", reference_number: o.number },
+      customer_note_attributes: { text: o.note },
+    },
+  });
+  if (!order.id) throw new VeeqoError("Veeqo's answer couldn't be read", 200, true);
+  return order.id;
+}

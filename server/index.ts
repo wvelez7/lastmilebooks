@@ -52,7 +52,7 @@ app.use((req, res, next) => {
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
       // Sign-in tokens, keys and customers' details stay out of the logs.
-      if (capturedJsonResponse && !/^\/api\/(team|orders|api-keys|fba|v1|money)\b/.test(path)) {
+      if (capturedJsonResponse && !/^\/api\/(team|orders|api-keys|fba|v1|money|shop)\b/.test(path)) {
         logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
       }
 

@@ -51,6 +51,10 @@ services:
         sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_TAX
+        sync: false
       - key: EMAIL_TO
         value: thelastmilebooks@gmail.com,haylee@lastmilebooks.com
       - key: EMAIL_REPLY_TO

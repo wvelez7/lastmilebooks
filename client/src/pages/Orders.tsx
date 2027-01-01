@@ -18,7 +18,7 @@ interface Data {
   veeqo: boolean;
 }
 
-const PLATFORMS: Record<OrderPlatform, string> = { amazon: "Amazon", ebay: "eBay", abebooks: "AbeBooks", whatnot: "Whatnot" };
+const PLATFORMS: Record<OrderPlatform, string> = { amazon: "Amazon", ebay: "eBay", abebooks: "AbeBooks", whatnot: "Whatnot", website: "Website shop" };
 const STATUSES: Record<OrderStatus, string> = { needs_action: "Needs shipping", pending: "Pending", shipped: "Shipped", cancelled: "Cancelled" };
 const CARRIERS = ["USPS", "UPS", "FedEx", "DHL", "Other"];
 
@@ -76,7 +76,7 @@ function OrderRow({ order: o, veeqo, ticked, onTick, onDone }: { order: MarketOr
   const url = orderUrl(o);
   const waiting = needsShipping(o) && !o.fba;
   const canBuyLabel = canLabel(o) && veeqo;
-  const canShipHere = waiting && !o.mcf && (o.platform === "ebay" || o.platform === "abebooks");
+  const canShipHere = waiting && !o.mcf && (o.platform === "ebay" || o.platform === "abebooks" || o.platform === "website");
   const canHandOver = waiting && !o.mcf && o.platform === "ebay" && o.items.every((i) => i.fbaStock);
   return (
     <li className="space-y-2 py-3 text-sm">
@@ -91,7 +91,7 @@ function OrderRow({ order: o, veeqo, ticked, onTick, onDone }: { order: MarketOr
               <span className="font-medium">{i.quantity > 1 ? `${i.quantity} × ` : ""}{i.title}</span>
               <div className="text-xs text-muted-foreground">
                 {i.box && <span className="font-medium text-foreground">Box {i.box} · </span>}
-                {i.sku ?? "No SKU"}
+                {i.sku ?? (o.platform === "website" ? "" : "No SKU")}
               </div>
             </div>
           ))}

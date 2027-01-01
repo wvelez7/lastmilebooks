@@ -1,8 +1,9 @@
 import type { BookSize, FinderData, GarageBook, GarageSale } from "@shared/finder";
-import { sqlite } from "../storage";
+import { addColumn, sqlite } from "../storage";
 import { inventoryStore } from "./store";
 import { parseCsv } from "./ebayReport";
 import { isXlsx, readFirstSheet } from "./xlsx";
+import { readPounds } from "@shared/shop";
 
 // Books in the garage boxes for Whatnot (admin page at /#/finder). They have no
 // SKU and aren't listed anywhere, so they're kept apart from inventory_items.
@@ -37,6 +38,10 @@ sqlite.exec(`
   );
 `);
 
+addColumn("garage_books", "pounds", "REAL"); // null = not in the sheet
+addColumn("garage_books", "photo", "TEXT NOT NULL DEFAULT ''");
+addColumn("garage_sales", "source", "TEXT NOT NULL DEFAULT ''"); // blank = the finder page, or the shop's order number
+
 const UPLOADED_KEY = "garage_books_uploaded";
 
 export class FinderError extends Error {}
@@ -53,6 +58,8 @@ export function finderData(): Pick<FinderData, "books" | "sales" | "uploadedAt">
 
 interface Row extends Omit<GarageBook, "id" | "quantity"> {
   listed: number;
+  pounds: number | null;
+  photo: string;
 }
 
 function readFile(bytes: Buffer): string[][] {
@@ -68,6 +75,8 @@ function readRows(table: string[][]): Row[] {
   const headers = (table[0] ?? []).map((h) => h.toLowerCase().trim());
   const col = (name: string) => headers.indexOf(name);
   if (col("title") < 0 || col("box") < 0) throw new FinderError("The inventory needs Title and Box columns in its first row.");
+  const weight = headers.findIndex((h) => /^(est(\.|imated)? )?weight( ?\(?(lbs?|pounds?|oz|ounces?)\)?)?$/.test(h));
+  const photo = headers.findIndex((h) => /^(cover |stock )?(photo|image|cover|picture)( ?\(?(url|link)\)?)?$/.test(h));
   const rows = new Map<string, Row>();
   for (const r of table.slice(1)) {
     const cell = (name: string) => (col(name) < 0 ? "" : (r[col(name)] ?? "").trim());
@@ -83,6 +92,8 @@ function readRows(table: string[][]): Row[] {
       size: typed.startsWith("pocket") ? "pocket" : typed.startsWith("full") ? "full" : "",
       subjects: cell("subjects"),
       notes: cell("notes"),
+      pounds: weight < 0 ? null : readPounds(r[weight] ?? "", /oz|ounce/.test(headers[weight]) ? "oz" : "lb"),
+      photo: photo >= 0 && /^https:\/\/\S+$/.test((r[photo] ?? "").trim()) ? r[photo].trim() : "",
       listed: cell("qty") === "" ? 1 : Math.max(0, Math.trunc(Number(cell("qty")) || 0)),
     };
     const key = JSON.stringify([title, row.author, row.format, box]);
@@ -111,8 +122,8 @@ export function importTable(table: string[][]): ImportResult {
   sqlite.transaction(() => {
     const old = sqlite.prepare("SELECT id, title, author, format, box, size, listed, sold FROM garage_books").all() as Old[];
     const kept = new Set<number>();
-    const insert = sqlite.prepare("INSERT INTO garage_books (title, author, box, theme, format, size, subjects, notes, listed) VALUES (@title, @author, @box, @theme, @format, @size, @subjects, @notes, @listed)");
-    const update = sqlite.prepare("UPDATE garage_books SET theme = @theme, size = @size, subjects = @subjects, notes = @notes, listed = @listed, sold = @sold WHERE id = @id");
+    const insert = sqlite.prepare("INSERT INTO garage_books (title, author, box, theme, format, size, subjects, notes, pounds, photo, listed) VALUES (@title, @author, @box, @theme, @format, @size, @subjects, @notes, @pounds, @photo, @listed)");
+    const update = sqlite.prepare("UPDATE garage_books SET theme = @theme, size = @size, subjects = @subjects, notes = @notes, pounds = @pounds, photo = @photo, listed = @listed, sold = @sold WHERE id = @id");
     for (const r of rows) {
       const copies = old.filter((o) => o.title === r.title && o.author === r.author && o.format === r.format);
       const same = copies.find((o) => o.box === r.box);
@@ -141,7 +152,7 @@ export function importTable(table: string[][]): ImportResult {
   return result;
 }
 
-export function sellBooks(books: { id: number; price: number | null }[]): void {
+export function sellBooks(books: { id: number; price: number | null }[], source = ""): void {
   sqlite.transaction(() => {
     for (const { id, price } of books) {
       const b = sqlite.prepare("UPDATE garage_books SET sold = sold + 1 WHERE id = ? AND listed > sold RETURNING title, author, box").get(id) as
@@ -149,8 +160,8 @@ export function sellBooks(books: { id: number; price: number | null }[]): void {
         | undefined;
       if (!b) throw new FinderError("One of those books is already sold or gone. Nothing was changed; reload and try again.");
       sqlite
-        .prepare("INSERT INTO garage_sales (book_id, title, author, box, price, sold_at) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(id, b.title, b.author, b.box, price, new Date().toISOString());
+        .prepare("INSERT INTO garage_sales (book_id, title, author, box, price, sold_at, source) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(id, b.title, b.author, b.box, price, new Date().toISOString(), source);
     }
   })();
 }
@@ -165,6 +176,7 @@ export interface StoredSale {
   sold_at: string;
   synced: number;
   sheet_row: string | null;
+  source: string;
 }
 
 const SALE = "SELECT s.*, COALESCE(b.format, '') AS format FROM garage_sales s LEFT JOIN garage_books b ON b.id = s.book_id";

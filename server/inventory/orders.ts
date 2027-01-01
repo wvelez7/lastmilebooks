@@ -8,7 +8,9 @@ import * as abebooks from "./abebooks";
 import * as amazon from "./amazon";
 import * as ebay from "./ebay";
 import { getPrefs } from "./selling";
+import { emailTracking } from "./shop";
 import { inventoryStore } from "./store";
+import { stripeConfigured } from "./stripe";
 import * as whatnot from "./whatnot";
 
 interface Row {
@@ -22,7 +24,7 @@ interface Row {
   items: string;
   mcf: string | null;
 }
-type Line = { sku: string | null; title: string; quantity: number };
+type Line = { sku: string | null; title: string; quantity: number; box?: string }; // box: only on shop orders, which have no SKU
 
 function save(o: { platform: OrderPlatform; orderId: string; placedAt: string; status: OrderStatus; total: number | null; fba?: boolean; items?: Line[] }): void {
   sqlite
@@ -183,6 +185,7 @@ export function connections(): Record<OrderPlatform, boolean> {
   return {
     amazon: amazon.amazonConfigured(), ebay: ebay.ebayConnected(),
     abebooks: abebooks.abebooksConfigured(), whatnot: whatnot.whatnotConfigured(),
+    website: stripeConfigured(),
   };
 }
 
@@ -211,7 +214,7 @@ export function listOrders(days: number): MarketOrder[] {
     key: r.key, platform: r.platform, orderId: r.order_id, placedAt: r.placed_at, status: r.status, total: r.total,
     fba: Boolean(r.fba), mcf: r.mcf,
     items: (JSON.parse(r.items) as Line[]).map((l) => ({
-      ...l, box: l.sku ? boxOf(l.sku) : null, fbaStock: Boolean(l.sku && fbaSkus.has(l.sku)),
+      ...l, box: l.box ? l.box : l.sku ? boxOf(l.sku) : null, fbaStock: Boolean(l.sku && fbaSkus.has(l.sku)),
     })),
   }));
 }
@@ -224,6 +227,7 @@ export async function markShipped(key: string, carrier: string, tracking: string
   if (row.status !== "needs_action") throw new OrderError("That order isn't waiting to ship");
   if (row.platform === "ebay") await ebay.markShipped(await ebay.getOrder(row.order_id), carrier, tracking);
   else if (row.platform === "abebooks") await abebooks.markShipped(row.order_id, carrier, tracking);
+  else if (row.platform === "website") void emailTracking(key, carrier, tracking);
   else throw new OrderError("Mark this one shipped where it sold");
   sqlite.prepare("UPDATE market_orders SET status = 'shipped' WHERE key = ?").run(key);
 }
