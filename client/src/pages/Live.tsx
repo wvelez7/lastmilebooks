@@ -14,6 +14,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 const COLORS = ["#1f4d2e", "#1d3461", "#7a1f2b", "#0f5257", "#4b2354", "#7d3410"];
 const SPEEDS = { Slow: 0.03, Normal: 0.045, Fast: 0.07 }; // screen heights a second
 type Speed = keyof typeof SPEEDS;
+// Rows before the next genre: about two minutes at normal speed, either way up.
+const WIDE_TURN = 14;
+const TALL_TURN = 24;
 const REST = 3500; // ms to read the first and last screens
 
 // Only genres someone ticked or unticked are saved, so a new one in the sheet shows up by itself.
@@ -87,31 +90,29 @@ function Timer({ end, onReset }: { end: number; onReset: () => void }) {
 
 interface Turn { n: number; genre: string; color: string; rows: StreamRow[] }
 
-function Cover({ src }: { src: string }) {
-  const [broken, setBroken] = useState(false);
-  if (broken) return null;
-  // One shape for all, so nothing moves when a picture arrives.
-  return <img src={src} alt="" onError={() => setBroken(true)} className="aspect-[2/3] h-[min(21vh,42vw)] shrink-0 rounded-[0.1em] bg-black/20 object-cover shadow-lg shadow-black/40 landscape:h-[min(36vh,24vw)]" />;
-}
-
 function Row({ row, flip }: { row: StreamRow; flip: boolean }) {
-  const words = row.name ? (
+  const [broken, setBroken] = useState<string[]>([]);
+  const books = row.titles.filter((t) => !broken.includes(t.cover)); // no picture, no book
+  if (books.length === 0) return null;
+  const covers = books.map((t) => (
+    // One shape for all, so nothing moves when a picture arrives.
+    <img key={t.cover} src={t.cover} alt="" onError={() => setBroken((b) => [...b, t.cover])} className="aspect-[2/3] h-[min(21vh,42vw)] shrink-0 rounded-[0.1em] bg-black/20 object-cover shadow-lg shadow-black/40 landscape:h-[min(36vh,24vw)]" />
+  ));
+  const words = (
     <div className="min-w-0">
-      <p className="font-bold">{row.name}</p>
-      {row.titles.map((t) => <p key={t} className="mt-[0.15em] pl-[0.6em] -indent-[0.6em] text-[0.72em] text-[#ffe3a0]">{t}</p>)}
+      {row.name && <p className="font-bold">{row.name}</p>}
+      {books.map((t) => <p key={t.cover} className={row.name ? "mt-[0.15em] pl-[0.6em] -indent-[0.6em] text-[0.72em] text-[#ffe3a0]" : "font-bold"}>{t.title}</p>)}
+      {row.about && <p className="mt-[0.5em] text-[0.58em] leading-[1.25]">{row.about}</p>}
     </div>
-  ) : (
-    <p className="min-w-0 font-bold">{row.titles[0]}</p>
   );
-  const covers = row.covers.map((c) => <Cover key={c} src={c} />);
   return (
-    <li className="pb-[0.7em] text-[min(7.6vw,6.5vh)] leading-[1.15] [overflow-wrap:anywhere] landscape:text-[min(4.4vw,8.5vh)]">
-      {covers.length === 1 ? (
-        <div className={`flex items-center gap-[0.6em] ${flip ? "flex-row-reverse justify-end" : ""}`}>{covers}{words}</div>
+    <li className="pb-[0.8em] text-[min(7.6vw,6.5vh)] leading-[1.15] [overflow-wrap:anywhere] landscape:text-[min(4.4vw,8.5vh)]">
+      {books.length === 1 ? (
+        <div className={`flex items-center gap-[0.6em] ${flip ? "flex-row-reverse justify-between" : ""}`}>{covers}{words}</div>
       ) : (
         <>
           {words}
-          {covers.length > 0 && <div className="mt-[0.4em] flex gap-[0.4em]">{covers}</div>}
+          <div className="mt-[0.4em] flex gap-[0.4em]">{covers}</div>
         </>
       )}
     </li>
@@ -162,7 +163,7 @@ function Authors({ turn, speed, paused, onDone }: { turn: Turn; speed: number; p
   return (
     <div ref={frame} className="min-h-0 flex-1 overflow-hidden">
       <ul ref={list} className="py-[1vh]">
-        {turn.rows.map((r, i) => <Row key={`${r.name}|${r.titles[0]}`} row={r} flip={i % 4 === 2} />)}
+        {turn.rows.map((r, i) => <Row key={i} row={r} flip={i % 2 === 1} />)}
       </ul>
     </div>
   );
@@ -225,7 +226,7 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
     if (on.length === 0) return setTurn(null);
     const was = all.findIndex((g) => g.name === turn?.genre);
     const genre = on.find((g) => all.indexOf(g) > was) ?? on[0];
-    const { rows, next } = nextPart(genre.authors, places.current.get(genre.name) ?? 0);
+    const { rows, next } = nextPart(genre.authors, places.current.get(genre.name) ?? 0, window.innerWidth > window.innerHeight ? WIDE_TURN : TALL_TURN);
     places.current.set(genre.name, next);
     setTurn({ n: (turn?.n ?? 0) + 1, genre: genre.name, color: COLORS[all.indexOf(genre) % COLORS.length], rows });
   };
