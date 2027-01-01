@@ -92,9 +92,9 @@ function Authors({ turn, pace, paused, onDone }: { turn: Turn; pace: number; pau
     <div ref={frame} className="min-h-0 flex-1 overflow-hidden">
       <ul ref={list} className="py-[1vh]">
         {turn.authors.map((a) => (
-          <li key={a.name} className="py-[0.16em] [overflow-wrap:anywhere] text-[min(8.5vw,7.5vh)] font-semibold leading-[1.1] landscape:text-[min(5vw,10vh)]">
-            {a.name}
-            {a.books > 1 && <span className="ml-[0.8em] inline-block whitespace-nowrap text-[0.55em] font-medium text-[#ffd873]">{a.books} books</span>}
+          <li key={a.name} className="flex flex-wrap items-baseline gap-x-[0.5em] py-[0.16em] text-[min(8.5vw,7.5vh)] font-semibold leading-[1.1] landscape:text-[min(5vw,10vh)]">
+            <span className="min-w-0 [overflow-wrap:anywhere]">{a.name}</span>
+            {a.books > 1 && <span className="whitespace-nowrap text-[0.55em] font-medium text-[#ffd873]">{a.books} books</span>}
           </li>
         ))}
       </ul>
