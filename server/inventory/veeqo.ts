@@ -242,8 +242,9 @@ export interface ShopOrderForVeeqo {
 const SHOP_SKU = "WEBSITE-BOOK";
 
 async function directStore(): Promise<number> {
-  const stores = await json<{ id: number; type_code: string }[]>("GET", "/channels?type_code=direct&page_size=100");
-  const store = stores.find((s) => s.type_code === "direct");
+  const stores = (await json<{ id: number; name: string; type_code: string }[]>("GET", "/channels?type_code=direct&page_size=100")).filter((s) => s.type_code === "direct");
+  // Veeqo also keeps its own "Reship" store of this type, which is for replacements.
+  const store = stores.find((s) => /website/i.test(s.name)) ?? stores.find((s) => /phone/i.test(s.name)) ?? stores.find((s) => !/reship/i.test(s.name));
   if (!store) throw new VeeqoError('Veeqo has no store for website orders. In Veeqo, add a store of the type "Direct" or "Phone"', 200);
   return store.id;
 }
