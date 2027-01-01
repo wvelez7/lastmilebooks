@@ -229,7 +229,11 @@ export default function Whatnot() {
   const showJob = job && (running || (job.id !== seen && job.kind === "whatnot"));
 
   return (
-    <AdminPageFrame title="Whatnot" about="Cross-list your books to Whatnot. They join every show, and come off when they sell anywhere else.">
+    <AdminPageFrame
+      title="Whatnot"
+      about="Cross-list your books to Whatnot. They join every show, and come off when they sell anywhere else."
+      actions={<Button asChild variant="outline" className="min-h-11"><a href="/#/live" target="_blank" rel="noreferrer">Stream display</a></Button>}
+    >
       {!data.configured && (
         <Notice>
           Whatnot isn't connected yet. At whatnot.com/dashboard/developer, make a personal access token that can read orders and shows, and write inventory and merchandising. Then set it as WHATNOT_API_TOKEN on Render.

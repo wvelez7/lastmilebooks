@@ -24,6 +24,7 @@ import Goodwill from "@/pages/Goodwill";
 const Shop = lazy(() => import("@/pages/Shop"));
 const ShopOrder = lazy(() => import("@/pages/ShopOrder"));
 const ShopUnsubscribe = lazy(() => import("@/pages/ShopUnsubscribe"));
+const Live = lazy(() => import("@/pages/Live"));
 const Scout = lazy(() => import("@/pages/Scout"));
 const Finder = lazy(() => import("@/pages/Finder"));
 const Whatnot = lazy(() => import("@/pages/Whatnot"));
@@ -72,6 +73,7 @@ function AppRouter() {
     <Suspense fallback={<div dangerouslySetInnerHTML={{ __html: serverPage }} />}>
       <Switch>
         <Route path="/" component={Home} />
+        <Route path="/live" component={Live} />
         <Route path="/shop/order/:token" component={ShopOrder} />
         <Route path="/shop/unsubscribe/:token?" component={ShopUnsubscribe} />
         <Route path="/shop/*?" component={Shop} />

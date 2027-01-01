@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* The genre strip on the stream display (/#/live): two copies, so half way is a full lap. */
+@keyframes stream-strip {
+  to { transform: translateX(-50%); }
+}
+
 /* LIGHT MODE — Last Mile Books: warm cream + bookcloth-green */
 :root {
   --button-outline: rgba(31, 42, 34, 0.12);
