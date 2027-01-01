@@ -433,6 +433,7 @@ async function listOne(item: BatchItem): Promise<void> {
         quantity: item.quantity,
         photos,
         amazonPhoto: amazon.amazonConfigured() ? () => amazon.coverPhoto(item.amazon?.asin ?? null, item.isbn13) : undefined,
+        bookDetails: amazon.amazonConfigured() ? () => amazon.bookDetails(item.amazon?.asin ?? null, item.isbn13) : undefined,
       });
       const url = `https://www.ebay.com/itm/${itemId}`;
       inventoryStore.upsert({ sku: item.sku, title: item.title, quantity, ebayItemId: itemId });

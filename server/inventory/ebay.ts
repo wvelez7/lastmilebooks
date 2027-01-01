@@ -1,5 +1,6 @@
 import { looksLikeSameBook, titleSearchWords } from "@shared/bookTitle";
 import { toIsbn13 } from "@shared/profit";
+import type { BookDetails } from "./amazon";
 import { inventoryStore } from "./store";
 import { API_HOST, MEDIA_HOST, appToken, tokenRequest } from "./ebayApp";
 
@@ -156,8 +157,8 @@ class TradingError extends Error {
   isAboutPhotos(): boolean {
     return this.codes.some((c) => PHOTO_ERRORS.includes(c)) || /\b(photo|picture)s?\b/i.test(this.message);
   }
-  needsDescription(): boolean {
-    return /\bdescription is required/i.test(this.message);
+  needsDetails(): boolean {
+    return /\bdescription is required|\bitem specific .+ is missing/i.test(this.message);
   }
 }
 
@@ -462,6 +463,8 @@ export interface NewListing {
   // and Amazon's (fetched only then) when eBay's catalog has none.
   photos?: string[];
   amazonPhoto?: () => Promise<string>; // throws saying why there is none
+  // Fetched only when eBay's catalog doesn't know the book.
+  bookDetails?: () => Promise<BookDetails>;
 }
 
 // Puts one photo on eBay's servers and returns its address. eBay deletes it
@@ -506,6 +509,14 @@ function mediaError(text: string): string | undefined {
 const pictureXml = (urls: string[]) =>
   urls.length ? `<PictureDetails>${urls.map((u) => `<PictureURL>${escapeXml(u)}</PictureURL>`).join("")}</PictureDetails>` : "";
 
+// What eBay requires of every book. A missing one is left out, so eBay names it.
+function specificsXml(title: string, d: BookDetails): string {
+  const pairs = [["Book Title", d.title ?? title], ["Author", d.author], ["Language", d.language]] as const;
+  const list = pairs.flatMap(([name, value]) =>
+    value ? `<NameValueList><Name>${name}</Name><Value>${escapeXml(value.slice(0, 65).trim())}</Value></NameValueList>` : []);
+  return `<ItemSpecifics>${list.join("")}</ItemSpecifics>`;
+}
+
 // In case eBay accepts a listing that ended up with no photo at all. The book
 // is already live, so a problem here is only logged.
 async function addMissingPhoto(itemId: string, listing: NewListing): Promise<boolean> {
@@ -533,10 +544,10 @@ export async function createListing(listing: NewListing): Promise<{ itemId: stri
     : "";
   const about = [listing.title, listing.conditionId === 1000 ? "" : listing.note, `ISBN: ${listing.isbn13}`];
   const description = `<Description>${escapeXml(about.filter(Boolean).map((t) => `<p>${escapeXml(t)}</p>`).join(""))}</Description>`;
-  const add = (pictures: string[], describe: boolean) => trading(
+  const add = (pictures: string[], details: BookDetails | null) => trading(
     "AddFixedPriceItem",
     `<Item>` +
-      `<Title>${escapeXml(listing.title.slice(0, 80))}</Title>${describe ? description : ""}` +
+      `<Title>${escapeXml(listing.title.slice(0, 80))}</Title>${details ? description + specificsXml(listing.title, details) : ""}` +
       `<SKU>${escapeXml(listing.sku)}</SKU>` +
       `<PrimaryCategory><CategoryID>${BOOKS_CATEGORY}</CategoryID></PrimaryCategory>` +
       `<StartPrice currencyID="USD">${listing.price.toFixed(2)}</StartPrice>` +
@@ -557,19 +568,19 @@ export async function createListing(listing: NewListing): Promise<{ itemId: stri
       `</Item>`,
   );
   let photoFrom: "you" | "Amazon" | "eBay" = photos.length ? "you" : "eBay";
-  let describe = false;
+  let details: BookDetails | null = null;
   let xml: string | undefined;
   while (!xml) {
     try {
-      xml = await add(photos, describe);
+      xml = await add(photos, details);
     } catch (e) {
       if (!(e instanceof TradingError)) throw e;
-      // eBay only says its catalog photo or description won't do by refusing
-      // the listing. Each is filled in once.
+      // eBay only says its catalog lacks the photo or the book's details by
+      // refusing the listing. Each is filled in once.
       const wantsPhoto = !photos.length && listing.amazonPhoto && e.isAboutPhotos();
-      const wantsDescription = !describe && e.needsDescription();
-      if (!wantsPhoto && !wantsDescription) throw e;
-      if (wantsDescription) describe = true;
+      const wantsDetails: boolean = !details && e.needsDetails();
+      if (!wantsPhoto && !wantsDetails) throw e;
+      if (wantsDetails) details = (await listing.bookDetails?.()) ?? { title: null, author: null, language: null };
       if (wantsPhoto) {
         inventoryStore.log("info", `eBay's catalog photo didn't work, trying Amazon's (${e.message})`, listing.sku);
         try {

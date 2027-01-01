@@ -141,6 +141,7 @@ interface CatalogItem {
   asin: string;
   summaries?: { itemName?: string; contributors?: { role?: { value?: string }; value: string }[] }[];
   images?: { images?: CatalogImage[] }[];
+  attributes?: { language?: { value?: string; type?: string }[] };
   salesRanks?: { displayGroupRanks?: { rank: number }[]; classificationRanks?: { rank: number }[] }[];
 }
 
@@ -291,6 +292,35 @@ export async function lookupBook(isbn13: string): Promise<AmazonBook | null> {
     offers: listOffers(offers.Offers ?? []),
     restriction,
   };
+}
+
+export interface BookDetails {
+  title: string | null;
+  author: string | null;
+  language: string | null; // "English"
+}
+
+// What eBay asks for when its own catalog doesn't know the book.
+export async function bookDetails(asin: string | null, isbn13: string): Promise<BookDetails> {
+  const id = asin ?? (await findByIsbn13(isbn13))?.asin;
+  const qs = new URLSearchParams({ marketplaceIds: marketplaceId(), includedData: "summaries,attributes" });
+  const item = id ? await spGet<CatalogItem>(`/catalog/2022-04-01/items/${encodeURIComponent(id)}?${qs}`, "book lookup") : null;
+  const people = item?.summaries?.[0]?.contributors ?? [];
+  const languages = item?.attributes?.language ?? [];
+  const language = (languages.find((l) => l.type === "published") ?? languages[0])?.value;
+  return {
+    title: item?.summaries?.[0]?.itemName ?? null,
+    author: (people.find((p) => p.role?.value?.toLowerCase() === "author") ?? people[0])?.value ?? null,
+    // ISBNs starting 978-0, 978-1 and 979-8 are for books from English-speaking countries.
+    language: languageName(language) ?? (/^(978[01]|9798)/.test(isbn13) ? "English" : null),
+  };
+}
+
+// Amazon writes a language as "english" or as a code like "en_US".
+function languageName(value: string | undefined): string | null {
+  if (!value) return null;
+  if (!/^[a-z]{2,3}([_-][A-Za-z]{2,4})?$/.test(value)) return value.replace(/_/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  return new Intl.DisplayNames("en", { type: "language", fallback: "none" }).of(value.slice(0, value.search(/[_-]|$/))) ?? null;
 }
 
 const MIN_PHOTO_SIDE = 500; // eBay refuses smaller
