@@ -151,6 +151,8 @@ Public pages at `/shop`; old `/#/shop` links still work. It sells the book finde
 
 `/shop/bundles` has ready-made sets from `shared/bundles.ts`. A set is a list of picks, best first; books in stock are taken until they reach the set's total ($30 unless it says otherwise), so a sold book is replaced by the next pick and a set that can't be filled disappears. Sets cost what their books cost.
 
+**Pinterest**: `server/inventory/pins.ts` makes one pin a day (a picture of a bundle or of six books from a department) and lists it in a feed for its board, `/shop/pins/<board>.xml`. Pinterest reads the feeds and posts new items within a day; they're connected in Pinterest under Settings > Create Pins in bulk. `BOARDS` and `WEEK` in that file set the boards and their order.
+
 The "Get new arrivals" form keeps addresses in `shop_subscribers`. The Dashboard shows the count and downloads the list. Nothing sends email to it yet; any email must carry the person's unsubscribe link, which is in the download, and our mailing address.
 
 When the server starts it makes the product and delivery method shop orders use in Veeqo, and logs `[shop] Veeqo is ready for website orders` or what went wrong. Labels for shop orders can be bought on the Orders page or in Veeqo; ones bought in Veeqo are found within ten minutes, and the buyer is emailed the tracking number.

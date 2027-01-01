@@ -11,6 +11,7 @@ import { coverKey, hasNoPicture, savedCover, saveSome, squareCover } from "./cov
 import { sellBooks } from "./finder";
 import { syncSheet } from "./finderSheet";
 import { inventoryStore } from "./store";
+import { registerPins, startPins } from "./pins";
 import { registerShopPages, startIndexNow } from "./shopPages";
 import * as stripe from "./stripe";
 import * as veeqo from "./veeqo";
@@ -381,6 +382,10 @@ export function startShop(): void {
   setInterval(run(findRefunds), 20 * 60_000 + 7_000);
   setTimeout(run(everyMinute), 5_000);
   startIndexNow(listedBooks);
+  startPins(listedBooks, async (b) => {
+    const row = sqlite.prepare("SELECT photo FROM garage_books WHERE id = ?").get(b.id) as { photo: string } | undefined;
+    return row?.photo ? savedCover(row.photo) : null;
+  });
 
   // Copies the covers a few at a time, so shoppers rarely wait for one.
   let saving = false;
@@ -418,6 +423,7 @@ export function registerShopRoutes(app: Express): void {
       next(e);
     }
   };
+  registerPins(app);
   registerShopPages(app, listedBooks);
   app.get("/api/shop", route(() => ({ open: stripe.stripeConfigured() })));
   app.get("/api/shop/books", route((req) => ({
