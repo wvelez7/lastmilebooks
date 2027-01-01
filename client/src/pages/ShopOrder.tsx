@@ -2,8 +2,7 @@ import { useEffect } from "react";
 import { Link, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import type { ShopOrderView } from "@shared/shop";
-import { SiteFooter } from "@/components/SiteFooter";
-import { SiteHeader } from "@/components/SiteHeader";
+import { ShopFrame } from "@/components/ShopFrame";
 import { Button } from "@/components/ui/button";
 import { lastCheckout, rememberCheckout, usd, useCart } from "@/lib/shop";
 
@@ -31,12 +30,11 @@ export default function ShopOrder() {
   }, [paid, token, set]);
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <SiteHeader />
-      <main className="mx-auto min-h-[60vh] max-w-xl px-4 py-14 sm:px-6">
+    <ShopFrame>
+      <div className="mx-auto min-h-[50vh] max-w-xl px-4 py-14 sm:px-6">
         {error && !o ? <p role="alert">{error.message}</p> : !o ? <p>Loading your order…</p> : (
           <>
-            <h1 className="font-serif text-3xl font-semibold tracking-tight">
+            <h1 className="font-serif text-3xl font-extrabold tracking-tight">
               {paid ? "Thank you for your order." : o.status === "open" ? "Checking your payment…" : "This checkout ended."}
             </h1>
             <p className="mt-3 text-muted-foreground">
@@ -61,8 +59,7 @@ export default function ShopOrder() {
           </>
         )}
         <Button asChild variant="outline" className="mt-8"><Link href="/shop">Back to the shop</Link></Button>
-      </main>
-      <SiteFooter />
-    </div>
+      </div>
+    </ShopFrame>
   );
 }

@@ -70,8 +70,8 @@ function AppRouter() {
     <Suspense fallback={null}>
       <Switch>
         <Route path="/" component={Home} />
-        <Route path="/shop" component={Shop} />
         <Route path="/shop/order/:token" component={ShopOrder} />
+        <Route path="/shop/*?" component={Shop} />
         <Route component={NotFound} />
       </Switch>
     </Suspense>

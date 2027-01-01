@@ -1,40 +1,51 @@
-import { useEffect, useMemo, useState } from "react";
-import { Check, Search, ShoppingCart, Truck, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation } from "wouter";
+import { Check, ChevronLeft, ChevronRight, ShoppingCart, X } from "lucide-react";
 import { findBooks, readRequest, searchWords } from "@shared/finder";
 import { FREE_SHIPPING_FROM, MAX_BOOKS } from "@shared/shop";
 import type { ShopBook } from "@shared/shop";
-import { SiteFooter } from "@/components/SiteFooter";
-import { SiteHeader } from "@/components/SiteHeader";
+import { ShopFrame } from "@/components/ShopFrame";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { lastCheckout, rememberCheckout, totals, usd, useCart, useShop } from "@/lib/shop";
+import { DEPARTMENTS, lastCheckout, rememberCheckout, shuffled, totals, usd, useCart, useShop } from "@/lib/shop";
 
 // The public shop. Prices and stock come from the server; see server/inventory/shop.ts.
+// Books with no picture show only in search results and on their own page.
+//
+//   /shop                  front page
+//   /shop/all              every book with a picture
+//   /shop/books/:slug      a department
+//   /shop/search/:words    search
+//   /shop/book/:id         one book
 
 const PAGE = 48;
-const SELECT = "h-11 rounded-md border border-input bg-background px-3 text-sm";
+const WRAP = "mx-auto max-w-7xl px-4 sm:px-6";
+const SELECT = "h-11 min-w-0 rounded-md border border-input bg-background px-2 text-sm font-medium sm:px-3";
 
-// A plain bookcloth cover for a book with no photo, in a color that stays the same each visit.
-const CLOTH = ["#2E5D3A", "#7A3B2E", "#2F4A66", "#8A6420", "#4B3A5E", "#3F5B58", "#6B2F43", "#50552B"];
+function readPlace(path: string): { view: string; value: string } {
+  const [, view = "", value = ""] = /^\/shop\/?([^/]*)\/?(.*)$/.exec(path) ?? [];
+  // The router has decoded the rest, but leaves / ? # and the like as codes.
+  return { view, value: value.replace(/%(2F|3F|23|24|26|2B|2C|3A|3B|3D|40)/gi, decodeURIComponent) };
+}
 
-function Cover({ book, className = "" }: { book: ShopBook; className?: string }) {
-  const [broken, setBroken] = useState(false);
+interface CoverProps { book: ShopBook; broken: boolean; onBroken: (id: number) => void; small?: boolean; className?: string }
+
+function Cover({ book, broken, onBroken, small, className = "" }: CoverProps) {
   if (book.photo && !broken) {
     return (
-      <div className={`flex items-center justify-center overflow-hidden rounded-md bg-secondary/60 ${className}`}>
-        <img src={book.photo} alt={`Cover of ${book.title}`} loading="lazy" className="h-full w-full object-contain"
-          onError={() => setBroken(true)}
+      <div className={`flex items-center justify-center ${className}`}>
+        <img src={book.photo} alt={small ? "" : `Cover of ${book.title}`} loading="lazy" className="max-h-full max-w-full object-contain shadow-[0_2px_8px_rgba(20,30,55,0.25)]"
+          onError={() => onBroken(book.id)}
           // Open Library answers a missing cover with a one-pixel picture.
-          onLoad={(e) => { if (e.currentTarget.naturalWidth < 10) setBroken(true); }} />
+          onLoad={(e) => { if (e.currentTarget.naturalWidth < 10) onBroken(book.id); }} />
       </div>
     );
   }
-  const n = Array.from(book.title).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
   return (
-    <div aria-hidden className={`flex flex-col justify-between overflow-hidden rounded-md p-3 text-[#F7F2E6] ${className}`} style={{ background: CLOTH[n % CLOTH.length] }}>
-      <span className="line-clamp-5 font-serif text-sm font-semibold leading-snug sm:text-base">{book.title}</span>
-      <span className="line-clamp-2 text-xs opacity-90">{book.author}</span>
+    <div className={`flex items-center justify-center ${className}`}>
+      <div aria-hidden className="flex aspect-[2/3] h-full max-w-full flex-col justify-between overflow-hidden border border-input bg-background p-2 sm:p-3">
+        {!small && <><span className="line-clamp-5 font-serif text-sm font-bold leading-snug">{book.title}</span><span className="text-xs text-muted-foreground">No picture yet</span></>}
+      </div>
     </div>
   );
 }
@@ -51,31 +62,246 @@ function FreeShipping({ subtotal }: { subtotal: number }) {
   );
 }
 
-export default function Shop() {
-  const { data, isError, refetch } = useShop();
-  const cart = useCart();
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("");
+interface Shelf { has: (id: number) => boolean; full: boolean; add: (id: number) => void; remove: (id: number) => void; broken: Set<number>; markBroken: (id: number) => void }
+
+function AddButton({ book: b, shelf, big }: { book: ShopBook; shelf: Shelf; big?: boolean }) {
+  const size = big ? "lg" : "default";
+  return shelf.has(b.id)
+    ? <Button variant="outline" size={size} className="min-h-11 w-full font-semibold" aria-label={`Remove ${b.title} from cart`} onClick={() => shelf.remove(b.id)}><Check className="h-4 w-4" aria-hidden />In cart</Button>
+    : <Button size={size} className="min-h-11 w-full font-semibold" disabled={shelf.full} aria-label={`Add ${b.title} to cart`} onClick={() => shelf.add(b.id)}>Add to cart</Button>;
+}
+
+function BookCard({ book: b, shelf }: { book: ShopBook; shelf: Shelf }) {
+  return (
+    <div className="flex h-full flex-col" data-testid={`book-${b.id}`}>
+      <Link href={`/shop/book/${b.id}`} className="group block">
+        <Cover book={b} broken={shelf.broken.has(b.id)} onBroken={shelf.markBroken} className="h-52 rounded-md bg-secondary p-4 sm:h-64" />
+        <h3 className="mt-3 line-clamp-2 text-[15px] font-semibold leading-snug group-hover:underline">{b.title}</h3>
+      </Link>
+      <p className="mt-0.5 line-clamp-1 text-sm text-muted-foreground">{b.author}</p>
+      <div className="mt-auto pt-2">
+        <p className="text-xs text-muted-foreground">{["Used", b.format.toLowerCase()].filter(Boolean).join(" ")}{b.condition.length > 0 && `. ${b.condition.join(". ")}`}</p>
+        <p className="mb-2 mt-1 text-xl font-bold tabular-nums">{usd(b.price)}</p>
+        <AddButton book={b} shelf={shelf} />
+      </div>
+    </div>
+  );
+}
+
+function BookRow({ title, href, books, shelf }: { title: string; href?: string; books: ShopBook[]; shelf: Shelf }) {
+  const row = useRef<HTMLUListElement>(null);
+  const move = (by: number) => row.current?.scrollBy({ left: by * row.current.clientWidth * 0.8, behavior: "smooth" });
+  if (books.length === 0) return null;
+  return (
+    <section className={`${WRAP} mt-12`}>
+      <div className="flex items-end justify-between gap-4">
+        <h2 className="font-serif text-2xl font-bold tracking-tight md:text-3xl">{title}</h2>
+        <div className="flex shrink-0 items-center gap-2">
+          {href && <Link href={href} className="text-sm font-semibold underline underline-offset-4 hover:text-primary">View all<span className="sr-only"> {title}</span></Link>}
+          <Button variant="outline" size="icon" className="ml-2 hidden md:inline-flex" aria-label={`Back in ${title}`} onClick={() => move(-1)}><ChevronLeft className="h-5 w-5" /></Button>
+          <Button variant="outline" size="icon" className="hidden md:inline-flex" aria-label={`More ${title}`} onClick={() => move(1)}><ChevronRight className="h-5 w-5" /></Button>
+        </div>
+      </div>
+      <ul ref={row} className="mt-5 flex snap-x gap-4 overflow-x-auto pb-3 md:gap-6">
+        {books.map((b) => <li key={b.id} className="w-40 shrink-0 snap-start sm:w-52"><BookCard book={b} shelf={shelf} /></li>)}
+      </ul>
+    </section>
+  );
+}
+
+const PANELS = [
+  { slug: "thrillers", art: "thrillers", color: "#DC4A42", ink: "#FFFFFF" },
+  { slug: "air-war", art: "air", color: "#EDB246", ink: "#141D33" },
+  { slug: "ships", art: "sea", color: "#85BCC7", ink: "#141D33" },
+];
+const TILES = [
+  { slug: "pacific", color: "#CFE3E8" },
+  { slug: "historical-fiction", color: "#F3D9D3" },
+  { slug: "biography", color: "#E3DDF0" },
+  { slug: "spies", color: "#DDE3D0" },
+];
+const departmentOf = (slug: string) => DEPARTMENTS.find((d) => d.slug === slug)!;
+
+function FrontPage({ pictured, shelf }: { pictured: ShopBook[]; shelf: Shelf }) {
+  // Each row takes books that the rows above it don't show.
+  const rows = useMemo(() => {
+    const used = new Set<number>();
+    return ["thrillers", "world-war-2", "historical-fiction", "biography"].map((slug) => {
+      const d = departmentOf(slug);
+      const books = shuffled(pictured.filter((b) => d.has(b) && !used.has(b.id))).slice(0, 12);
+      books.forEach((b) => used.add(b.id));
+      return { ...d, books };
+    });
+  }, [pictured]);
+  const tiles = useMemo(() => TILES.map((t) => ({ ...t, ...departmentOf(t.slug), books: shuffled(pictured.filter(departmentOf(t.slug).has), "tile").slice(0, 3) })), [pictured]);
+  const row = (n: number) => <BookRow title={rows[n].name} href={`/shop/books/${rows[n].slug}`} books={rows[n].books} shelf={shelf} />;
+
+  return (
+    <>
+      <section className={`${WRAP} pt-4 md:pt-6`}>
+        <div className="relative overflow-hidden rounded-lg bg-[#F9C64C] md:min-h-[400px]">
+          <img src="/shop-art/banner.webp" alt="" className="h-48 w-full object-cover object-right-bottom sm:h-64 md:absolute md:inset-0 md:h-full md:object-center" />
+          <div className="relative px-5 pb-7 pt-6 md:flex md:min-h-[400px] md:w-1/2 md:flex-col md:justify-center md:py-10 md:pl-12 md:pr-0">
+            <h1 className="font-serif text-4xl font-extrabold leading-[1.02] tracking-tight md:text-5xl lg:text-6xl">Used books, $5 and under</h1>
+            <p className="mt-3 max-w-sm text-base font-medium md:text-lg">Most paperbacks are $3. Spend {usd(FREE_SHIPPING_FROM)} and shipping is free.</p>
+            <div className="mt-5"><Button asChild size="lg" className="min-h-12 px-7 text-base font-bold"><Link href="/shop/all">Shop all books</Link></Button></div>
+          </div>
+        </div>
+      </section>
+
+      {row(0)}
+      <section className={`${WRAP} mt-12`}>
+        <h2 className="font-serif text-2xl font-bold tracking-tight md:text-3xl">Shop by subject</h2>
+        <ul className="mt-5 grid grid-cols-2 gap-4 md:gap-6 lg:grid-cols-4">
+          {tiles.filter((t) => t.books.length > 0).map((t) => (
+            <li key={t.slug}>
+              <Link href={`/shop/books/${t.slug}`} className="group block overflow-hidden rounded-lg" style={{ background: t.color }}>
+                <span className="flex h-36 items-end justify-center overflow-hidden px-2 pt-5 sm:h-48" aria-hidden>
+                  {t.books.map((b, n) => (
+                    <img key={b.id} src={b.photo!} alt="" loading="lazy" onError={() => shelf.markBroken(b.id)} onLoad={(e) => { if (e.currentTarget.naturalWidth < 10) shelf.markBroken(b.id); }}
+                      className={`h-28 w-[4.6rem] object-cover shadow-md transition-transform duration-300 motion-reduce:transform-none sm:h-40 sm:w-[6.6rem] ${["-mr-5 translate-y-4 -rotate-6", "z-10 translate-y-1 group-hover:-translate-y-1", "-ml-5 translate-y-4 rotate-6"][n]}`} />
+                  ))}
+                </span>
+                <span className="relative z-20 block bg-foreground px-4 py-3 text-sm font-bold text-background group-hover:underline sm:text-base">{t.name}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {row(1)}
+      <section className={`${WRAP} mt-12 grid gap-4 md:grid-cols-3 md:gap-6`}>
+        {PANELS.map((p) => (
+          <Link key={p.slug} href={`/shop/books/${p.slug}`} className="group relative flex overflow-hidden rounded-lg md:block" style={{ background: p.color, color: p.ink }}>
+            <span className="flex flex-1 flex-col justify-center p-5 md:block md:pb-0">
+              <span className="block font-serif text-xl font-extrabold leading-tight tracking-tight md:text-2xl">{departmentOf(p.slug).name}</span>
+              <span className="mt-1 block text-sm font-semibold underline underline-offset-4">Shop now</span>
+            </span>
+            <img src={`/shop-art/${p.art}.webp`} alt="" loading="lazy" className="aspect-[4/3] w-1/2 object-cover [mask-image:linear-gradient(to_right,transparent,#000_25%)] md:-mt-4 md:w-full md:[mask-image:linear-gradient(to_bottom,transparent,#000_22%)]" />
+          </Link>
+        ))}
+      </section>
+      {row(2)}
+      {row(3)}
+      <div className={`${WRAP} mt-12 text-center`}><Button asChild size="lg" className="min-h-12 px-7 text-base font-bold"><Link href="/shop/all">Shop all books</Link></Button></div>
+    </>
+  );
+}
+
+function BookList({ title, books, note, shelf, searching }: { title: string; books: ShopBook[]; note?: string; shelf: Shelf; searching?: boolean }) {
   const [format, setFormat] = useState("");
+  const [price, setPrice] = useState("");
   const [sort, setSort] = useState("");
   const [shown, setShown] = useState(PAGE);
+  useEffect(() => setShown(PAGE), [format, price, sort]);
+  const list = useMemo(() => {
+    const list = books.filter((b) => (!format || b.format === format) && (!price || b.price === Number(price)));
+    if (sort === "title") list.sort((a, b) => a.title.localeCompare(b.title));
+    if (sort === "author") list.sort((a, b) => a.author.localeCompare(b.author));
+    if (sort === "price") list.sort((a, b) => a.price - b.price);
+    return list;
+  }, [books, format, price, sort]);
+
+  return (
+    <div className={`${WRAP} pt-8`}>
+      <h1 className="break-words font-serif text-3xl font-extrabold tracking-tight md:text-4xl">{title}</h1>
+      {note && <p className="mt-2 text-sm">{note}</p>}
+      {books.length > 0 && (
+        <div className="mt-5 grid grid-cols-3 items-center gap-2 border-y border-border py-3 sm:flex sm:gap-3">
+          <p className="col-span-3 mr-auto text-sm font-medium" aria-live="polite">{list.length} {list.length === 1 ? "book" : "books"}</p>
+          <select className={SELECT} aria-label="Format" value={format} onChange={(e) => setFormat(e.target.value)}>
+            <option value="">Any format</option><option>Hardcover</option><option>Paperback</option>
+          </select>
+          <select className={SELECT} aria-label="Price" value={price} onChange={(e) => setPrice(e.target.value)}>
+            <option value="">Any price</option><option value="300">$3</option><option value="400">$4</option><option value="500">$5</option>
+          </select>
+          <select className={SELECT} aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)}>
+            <option value="">Sort by</option><option value="title">Title</option><option value="author">Author</option><option value="price">Lowest price</option>
+          </select>
+        </div>
+      )}
+      {list.length === 0 && (
+        <div className="py-16 text-center">
+          <p>{books.length ? "No books match those filters." : "No books match. Try fewer words, or an author's last name."}</p>
+          {books.length
+            ? <Button className="mt-4" variant="outline" onClick={() => { setFormat(""); setPrice(""); }}>Clear filters</Button>
+            : <Button asChild className="mt-4" variant="outline"><Link href="/shop/all">Shop all books</Link></Button>}
+        </div>
+      )}
+      <ul className="mt-6 grid grid-cols-2 gap-x-4 gap-y-10 sm:grid-cols-3 md:gap-x-6 lg:grid-cols-4 xl:grid-cols-5">
+        {list.slice(0, shown).map((b) => <li key={b.id}><BookCard book={b} shelf={shelf} /></li>)}
+      </ul>
+      {list.length > shown && <div className="mt-10 text-center"><Button variant="outline" size="lg" onClick={() => setShown(shown + PAGE)}>Show more books</Button></div>}
+      {!searching && list.length > 0 && list.length <= shown && <p className="mt-10 text-center text-sm text-muted-foreground">Some books don't have a picture yet. Search by title or author to find them.</p>}
+    </div>
+  );
+}
+
+function BookPage({ book: b, pictured, shelf }: { book: ShopBook; pictured: ShopBook[]; shelf: Shelf }) {
+  const departments = DEPARTMENTS.filter((d) => d.has(b));
+  const near = departments[departments.length > 1 && departments[0].slug === "world-war-2" ? 1 : 0];
+  const alike = useMemo(() => {
+    const rest = pictured.filter((x) => x.id !== b.id);
+    const same = b.author ? rest.filter((x) => x.author === b.author) : [];
+    const more = near ? shuffled(rest.filter((x) => near.has(x) && !same.includes(x))) : [];
+    return [...same, ...more].slice(0, 12);
+  }, [b, near, pictured]);
+  const alone = totals([b]);
+  return (
+    <>
+      <div className={`${WRAP} grid gap-8 pt-8 md:grid-cols-2 md:gap-12`}>
+        <Cover book={b} broken={shelf.broken.has(b.id)} onBroken={shelf.markBroken} className="h-80 rounded-lg bg-secondary p-6 md:h-[30rem] md:p-10" />
+        <div className="md:py-4">
+          <h1 className="font-serif text-3xl font-extrabold leading-tight tracking-tight md:text-4xl">{b.title}</h1>
+          {b.author && <p className="mt-2 text-lg text-muted-foreground">{b.author}</p>}
+          <p className="mt-5 text-4xl font-bold tabular-nums">{usd(b.price)}</p>
+          <div className="mt-5 max-w-sm"><AddButton book={b} shelf={shelf} big /></div>
+          <p className="mt-3 text-sm text-muted-foreground">Shipping is {usd(alone.shipping)} for this book alone, and free on orders of {usd(FREE_SHIPPING_FROM)} or more.</p>
+          <dl className="mt-8 grid max-w-md grid-cols-[auto_1fr] gap-x-8 gap-y-3 border-t border-border pt-5 text-sm">
+            <dt className="text-muted-foreground">Condition</dt><dd className="font-medium">{["Used", ...b.condition].join(". ")}</dd>
+            {b.format && <><dt className="text-muted-foreground">Format</dt><dd className="font-medium">{b.format}</dd></>}
+            <dt className="text-muted-foreground">In stock</dt><dd className="font-medium">{b.quantity === 1 ? "1 copy" : `${b.quantity} copies`}</dd>
+            {departments.length > 0 && <><dt className="text-muted-foreground">Find it in</dt><dd className="flex flex-wrap gap-x-4 gap-y-1">{departments.map((d) => <Link key={d.slug} href={`/shop/books/${d.slug}`} className="font-medium underline underline-offset-4 hover:text-primary">{d.name}</Link>)}</dd></>}
+          </dl>
+          {b.photo && !shelf.broken.has(b.id) && <p className="mt-5 text-xs text-muted-foreground">This is a stock picture. Your copy may be a different printing.</p>}
+        </div>
+      </div>
+      <BookRow title="You may also like" books={alike} shelf={shelf} />
+    </>
+  );
+}
+
+export default function Shop() {
+  const [path] = useLocation();
+  const { view, value } = useMemo(() => readPlace(path), [path]);
+  const { data, isError, refetch } = useShop();
+  const cart = useCart();
   const [open, setOpen] = useState(false);
   const [paying, setPaying] = useState(false);
   const [message, setMessage] = useState("");
+  const [broken, setBroken] = useState<Set<number>>(() => new Set());
+  const markBroken = useCallback((id: number) => setBroken((was) => (was.has(id) ? was : new Set(was).add(id))), []);
 
+  const books = data?.books ?? [];
+  const byId = useMemo(() => new Map(books.map((b) => [b.id, b])), [books]);
+  const pictured = useMemo(() => books.filter((b) => b.photo && !broken.has(b.id)), [books, broken]);
+  const department = view === "books" ? DEPARTMENTS.find((d) => d.slug === value) : undefined;
+  const search = view === "search" ? value.trim() : "";
+  const book = view === "book" ? byId.get(Number(value)) : undefined;
+
+  const was = useRef(document.title);
+  useEffect(() => () => { document.title = was.current; }, []);
   useEffect(() => {
-    const was = document.title;
-    document.title = "Shop used books, $5 and under | Last Mile Books";
+    const name = book?.title ?? department?.name ?? (search ? `Search: ${search}` : view === "all" ? "All books" : "");
+    document.title = name ? `${name} | Last Mile Books shop` : "Shop used books, $5 and under | Last Mile Books";
+  }, [book?.title, department?.name, search, view]);
+  useEffect(() => {
     window.scrollTo(0, 0);
     // The browser's Back button can bring this page back as it was left, mid-checkout.
     const back = (e: PageTransitionEvent) => { if (e.persisted) { setPaying(false); void refetch(); } };
     window.addEventListener("pageshow", back);
-    return () => { document.title = was; window.removeEventListener("pageshow", back); };
+    return () => window.removeEventListener("pageshow", back);
   }, [refetch]);
-  useEffect(() => setShown(PAGE), [search, category, format, sort]);
 
-  const books = data?.books ?? [];
-  const byId = useMemo(() => new Map(books.map((b) => [b.id, b])), [books]);
   // The same search the team's book finder uses, so "world war 2 hardcover" works.
   const searchable = useMemo(
     () => books.map((b) => {
@@ -84,25 +310,25 @@ export default function Shop() {
     }),
     [books],
   );
-  const categories = useMemo(() => Array.from(new Set(books.map((b) => b.category).filter(Boolean))).sort(), [books]);
-
-  const { list, close } = useMemo(() => {
-    const found = search.trim() ? findBooks(searchable, readRequest(search)) : null;
-    const ids = found ? new Set([...found.fits, ...found.check].map((b) => b.id)) : null;
-    const list = books.filter((b) => (!ids || ids.has(b.id)) && (!category || b.category === category) && (!format || b.format === format));
-    if (sort === "title") list.sort((a, b) => a.title.localeCompare(b.title));
-    if (sort === "author") list.sort((a, b) => a.author.localeCompare(b.author));
-    if (sort === "price") list.sort((a, b) => a.price - b.price);
-    return { list, close: found?.close ?? false };
-  }, [books, searchable, search, category, format, sort]);
+  const found = useMemo(() => {
+    if (!search) return { list: [], close: false };
+    const f = findBooks(searchable, readRequest(search));
+    const list = [...f.fits, ...f.check].flatMap((b) => byId.get(b.id) ?? []);
+    return { list: [...list.filter((b) => b.photo), ...list.filter((b) => !b.photo)], close: f.close };
+  }, [search, searchable, byId]);
+  const listed = useMemo(() => shuffled(department ? pictured.filter(department.has) : pictured), [department, pictured]);
 
   const inCart = cart.ids.flatMap((id) => byId.get(id) ?? []);
   const sold = data ? cart.ids.length - inCart.length : 0;
   const sum = totals(inCart);
-  const has = (id: number) => cart.ids.includes(id);
-  const full = inCart.length >= MAX_BOOKS;
-  const add = (id: number) => cart.set([...inCart.map((b) => b.id).filter((x) => x !== id), id]);
-  const remove = (id: number) => cart.set(cart.ids.filter((x) => x !== id));
+  const shelf: Shelf = {
+    has: (id) => cart.ids.includes(id),
+    full: inCart.length >= MAX_BOOKS,
+    add: (id) => cart.set([...inCart.map((b) => b.id).filter((x) => x !== id), id]),
+    remove: (id) => cart.set(cart.ids.filter((x) => x !== id)),
+    broken, markBroken,
+  };
+  const remove = shelf.remove;
 
   const pay = async () => {
     setPaying(true);
@@ -128,109 +354,51 @@ export default function Shop() {
     }
   };
 
+  const page = () => {
+    if (!data) {
+      return (
+        <div className="px-4 py-24 text-center">
+          <p>{isError ? "The shop didn't load." : "Loading books…"}</p>
+          {isError && <Button className="mt-4" variant="outline" onClick={() => void refetch()}>Try again</Button>}
+        </div>
+      );
+    }
+    if (books.length === 0) return <p className="px-4 py-24 text-center">No books are for sale right now. Please check back soon.</p>;
+    if (search) {
+      return <BookList key={path} title={`Results for “${search}”`} books={found.list} shelf={shelf} searching
+        note={found.close && found.list.length ? "No book matches all of that. These are the closest." : undefined} />;
+    }
+    if (book) return <BookPage key={book.id} book={book} pictured={pictured} shelf={shelf} />;
+    if (view === "book") {
+      return (
+        <div className="px-4 py-24 text-center">
+          <h1 className="font-serif text-3xl font-extrabold tracking-tight">This book isn't available anymore.</h1>
+          <Button asChild className="mt-5"><Link href="/shop/all">Shop all books</Link></Button>
+        </div>
+      );
+    }
+    if (department || view === "all") return <BookList key={path} title={department?.name ?? "All books"} books={listed} shelf={shelf} />;
+    return <FrontPage pictured={pictured} shelf={shelf} />;
+  };
+
   return (
-    <div className="min-h-screen bg-background pb-24 text-foreground">
-      <SiteHeader />
-      <section className="border-b border-border/70 bg-secondary/40">
-        <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 md:py-14">
-          <h1 className="font-serif text-3xl font-semibold tracking-tight md:text-5xl">Used books, $5 and under.</h1>
-          <p className="mt-3 flex items-center gap-2 text-base text-muted-foreground">
-            <Truck className="h-5 w-5 shrink-0 text-primary" aria-hidden />
-            Free shipping on orders of {usd(FREE_SHIPPING_FROM)} or more.
-          </p>
-        </div>
-      </section>
-
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto_auto]">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" aria-hidden />
-            <Input type="search" className="h-11 pl-9" aria-label="Search books" placeholder="Title, author or subject" value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          <select className={SELECT} aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
-            <option value="">All categories</option>
-            {categories.map((c) => <option key={c}>{c}</option>)}
-          </select>
-          <select className={SELECT} aria-label="Format" value={format} onChange={(e) => setFormat(e.target.value)}>
-            <option value="">Any format</option>
-            <option>Hardcover</option>
-            <option>Paperback</option>
-          </select>
-          <select className={SELECT} aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)}>
-            <option value="">Sort by</option>
-            <option value="title">Title</option>
-            <option value="author">Author</option>
-            <option value="price">Lowest price</option>
-          </select>
-        </div>
-
-        {data && !data.open && (
-          <p className="mt-4 rounded-md border border-border bg-card px-4 py-3 text-sm">Checkout opens soon. You can look around and fill a cart until then.</p>
-        )}
-        <p className="mt-4 text-sm text-muted-foreground" aria-live="polite">
-          {isError ? "" : !data ? "Loading books…" : close && list.length ? "No book matches all of that. These are the closest." : `${list.length} ${list.length === 1 ? "book" : "books"}`}
-        </p>
-        {isError && !data && (
-          <div className="py-12 text-center">
-            <p>The shop didn't load.</p>
-            <Button className="mt-3" variant="outline" onClick={() => void refetch()}>Try again</Button>
-          </div>
-        )}
-        {data && list.length === 0 && (
-          <div className="py-12 text-center">
-            <p>{books.length ? "No books match." : "No books are for sale right now. Please check back soon."}</p>
-            {books.length > 0 && <Button className="mt-3" variant="outline" onClick={() => { setSearch(""); setCategory(""); setFormat(""); }}>Show all books</Button>}
-          </div>
-        )}
-
-        <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4">
-          {list.slice(0, shown).map((b) => (
-            <li key={b.id} className="flex flex-col" data-testid={`book-${b.id}`}>
-              <Cover book={b} className="aspect-[3/4] w-full" />
-              <h2 className="mt-3 line-clamp-2 text-sm font-semibold leading-snug">{b.title}</h2>
-              <p className="line-clamp-1 text-sm text-muted-foreground">{b.author}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{[b.format, "Used"].filter(Boolean).join(", ")}</p>
-              {b.condition.length > 0 && <p className="text-xs text-muted-foreground">{b.condition.join(", ")}</p>}
-              <div className="mt-auto flex items-center justify-between gap-2 pt-3">
-                <span className="text-lg font-semibold tabular-nums">{usd(b.price)}</span>
-                {has(b.id)
-                  ? <Button variant="outline" className="min-h-10 px-3" aria-label={`Remove ${b.title} from cart`} onClick={() => remove(b.id)}><Check className="h-4 w-4" aria-hidden />In cart</Button>
-                  : <Button className="min-h-10 px-3" disabled={full} aria-label={`Add ${b.title} to cart`} onClick={() => add(b.id)}>Add to cart</Button>}
-              </div>
-            </li>
-          ))}
-        </ul>
-        {list.length > shown && (
-          <div className="mt-10 text-center"><Button variant="outline" size="lg" onClick={() => setShown(shown + PAGE)}>Show more books</Button></div>
-        )}
-
-        <section className="mt-16 grid gap-6 border-t border-border/70 pt-8 text-sm text-muted-foreground sm:grid-cols-2">
-          <div>
-            <h2 className="font-semibold text-foreground">Shipping</h2>
-            <p className="mt-1">We ship anywhere in the United States by USPS Media Mail. Under {usd(FREE_SHIPPING_FROM)}, you pay by weight, and the cart shows the cost before you check out. Sales tax, where it applies, is added at checkout.</p>
-          </div>
-          <div>
-            <h2 className="font-semibold text-foreground">About our books</h2>
-            <p className="mt-1">Every book is used, and most are the only copy we have. Covers are stock pictures, so yours may be a different printing. Is something wrong with your order? Email <a className="underline" href="mailto:haylee@lastmilebooks.com">haylee@lastmilebooks.com</a>.</p>
-          </div>
-          {books.some((b) => b.photo?.includes("openlibrary.org")) && <p className="text-xs">Some covers come from <a className="underline" href="https://openlibrary.org">Open Library</a>.</p>}
-        </section>
-      </main>
-      <SiteFooter />
+    <ShopFrame search={search} department={department?.slug ?? (view === "all" ? "all" : undefined)} cart={{ count: inCart.length, open: () => setOpen(true) }}>
+      {data && !data.open && <p className="bg-secondary px-4 py-3 text-center text-sm font-medium">Checkout opens soon. You can look around and fill a cart until then.</p>}
+      {page()}
 
       {cart.ids.length > 0 && !open && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <div className="shop-theme fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
             <div className="min-w-0 flex-1 sm:max-w-sm">{data ? <FreeShipping subtotal={sum.subtotal} /> : null}</div>
-            <Button size="lg" onClick={() => setOpen(true)} data-testid="button-cart"><ShoppingCart className="h-4 w-4" aria-hidden />Cart ({inCart.length})</Button>
+            <Button size="lg" onClick={() => setOpen(true)} data-testid="button-cart-bar"><ShoppingCart className="h-4 w-4" aria-hidden />Cart ({inCart.length})</Button>
           </div>
         </div>
       )}
 
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
+        <SheetContent className="shop-theme flex w-full flex-col gap-0 p-0 sm:max-w-md">
           <SheetHeader className="border-b border-border px-5 py-4 text-left">
-            <SheetTitle className="font-serif text-xl">Your cart</SheetTitle>
+            <SheetTitle className="font-serif text-xl font-bold">Your cart</SheetTitle>
             <SheetDescription className="sr-only">Books you picked, shipping and total</SheetDescription>
             {inCart.length > 0 && <FreeShipping subtotal={sum.subtotal} />}
           </SheetHeader>
@@ -245,6 +413,7 @@ export default function Shop() {
             <ul className="divide-y divide-border">
               {inCart.map((b) => (
                 <li key={b.id} className="flex items-start gap-3 py-3">
+                  <Cover book={b} small broken={broken.has(b.id)} onBroken={markBroken} className="h-16 w-12 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium leading-snug">{b.title}</p>
                     <p className="text-xs text-muted-foreground">{[b.author, b.format].filter(Boolean).join(", ")}</p>
@@ -271,6 +440,6 @@ export default function Shop() {
           )}
         </SheetContent>
       </Sheet>
-    </div>
+    </ShopFrame>
   );
 }
