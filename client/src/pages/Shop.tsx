@@ -207,7 +207,7 @@ export default function Shop() {
         <section className="mt-16 grid gap-6 border-t border-border/70 pt-8 text-sm text-muted-foreground sm:grid-cols-2">
           <div>
             <h2 className="font-semibold text-foreground">Shipping</h2>
-            <p className="mt-1">We ship anywhere in the United States by USPS Media Mail. Under {usd(FREE_SHIPPING_FROM)}, you pay by weight, and the cart shows the cost before you check out.</p>
+            <p className="mt-1">We ship anywhere in the United States by USPS Media Mail. Under {usd(FREE_SHIPPING_FROM)}, you pay by weight, and the cart shows the cost before you check out. Sales tax, where it applies, is added at checkout.</p>
           </div>
           <div>
             <h2 className="font-semibold text-foreground">About our books</h2>
@@ -266,7 +266,7 @@ export default function Shop() {
               <Button size="lg" className="w-full" disabled={paying || !data?.open} onClick={() => void pay()} data-testid="button-checkout">
                 {!data?.open ? "Checkout opens soon" : paying ? "Opening secure checkout…" : "Check out"}
               </Button>
-              <p className="text-center text-xs text-muted-foreground">You pay on Stripe's secure page. We hold your books for 30 minutes.</p>
+              <p className="text-center text-xs text-muted-foreground">Sales tax, where it applies, is added at checkout. You pay on Stripe's secure page. We hold your books for 30 minutes.</p>
             </div>
           )}
         </SheetContent>

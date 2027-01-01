@@ -145,7 +145,7 @@ Public page at `/#/shop` (`lastmilebooks.com/shop` goes there). It sells the boo
 - **Whatnot sales** still have to be marked sold on the finder page, or in the sheet, for the shop to drop them.
 - **Orders** show on `/#/orders` and are emailed to the team. With Veeqo connected they're also created there, so **Buy label** works, and the buyer is emailed the tracking. Veeqo needs a store of the type Direct. If Veeqo refuses an order, the email has the address to copy.
 - **Refunds** are made in Stripe. A full refund takes the order off the list within 20 minutes; undo the sale on the finder page to sell the book again.
-- **Sales tax** is off unless `STRIPE_TAX=on`, which needs Stripe Tax set up in Stripe.
+- **Sales tax** is added by Stripe Tax at checkout, for the states registered under Tax → Locations in Stripe. With none registered it is $0. Stripe's Tax settings need a head office address and a preset category (Books), or checkout fails. `STRIPE_TAX=off` stops it.
 
 ## ShopGoodwill finder
 

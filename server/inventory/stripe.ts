@@ -76,8 +76,9 @@ export interface NewSession {
 }
 
 export function createSession(s: NewSession): Promise<CheckoutSession> {
-  const tax = /^(1|on|true|yes)$/i.test(process.env.STRIPE_TAX ?? "");
-  const taxed = (code: string) => (tax ? { tax_code: code } : {});
+  // On unless turned off. Stripe adds tax only for states registered in its Tax settings, so until
+  // California is added there, checkout works and the tax is $0.
+  const tax = !/^(0|off|false|no)$/i.test((process.env.STRIPE_TAX ?? "").trim());
   const exclusive = tax ? { tax_behavior: "exclusive" } : {};
   return call("POST", "", {
     mode: "payment",
@@ -92,7 +93,7 @@ export function createSession(s: NewSession): Promise<CheckoutSession> {
         currency: "usd",
         unit_amount: l.price,
         ...exclusive,
-        product_data: { name: l.name.slice(0, 250), ...(l.description ? { description: l.description.slice(0, 500) } : {}), ...taxed("txcd_99999999") },
+        product_data: { name: l.name.slice(0, 250), ...(l.description ? { description: l.description.slice(0, 500) } : {}) }, // taxed as the Tax settings' preset category, Books
       },
     })),
     shipping_address_collection: { allowed_countries: ["US"] },
@@ -102,7 +103,7 @@ export function createSession(s: NewSession): Promise<CheckoutSession> {
         display_name: s.shipping === 0 ? "Free shipping (USPS Media Mail)" : "USPS Media Mail",
         fixed_amount: { amount: s.shipping, currency: "usd" },
         ...exclusive,
-        ...taxed("txcd_92010001"),
+        ...(tax ? { tax_code: "txcd_92010001" } : {}), // shipping
       },
     }],
     ...(tax ? { automatic_tax: { enabled: true } } : {}),
