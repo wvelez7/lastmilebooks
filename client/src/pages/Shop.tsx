@@ -11,6 +11,7 @@ import { ShopFrame } from "@/components/ShopFrame";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { serverMain } from "@/lib/serverPage";
+import { useCountVisit } from "@/lib/visit";
 import { lastCheckout, rememberCheckout, shuffled, totals, usd, useCart, useShop } from "@/lib/shop";
 
 // The public shop. Prices and stock come from the server; see server/inventory/shop.ts.
@@ -309,6 +310,7 @@ export default function Shop() {
   const [path, go] = useLocation();
   const { view, value } = useMemo(() => readPlace(path), [path]);
   const { data, isError, refetch } = useShop();
+  useCountVisit();
   const cart = useCart();
   const [open, setOpen] = useState(false);
   const [paying, setPaying] = useState(false);

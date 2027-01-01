@@ -6,6 +6,8 @@ const KEY_STORAGE = "lmb-admin-key";
 // Where the key lived before the pages shared one: the scanner kept its own,
 // and the other pages only kept theirs until the tab closed.
 const OLD_SCAN_KEY = "lmb-scan-key";
+// Stays after signing out, so the shop never counts this device as a visitor.
+const OURS = "lmb-our-device";
 
 export function readAdminKey(): string {
   try {
@@ -24,9 +26,18 @@ export function readAdminKey(): string {
 export function saveAdminKey(key: string): void {
   try {
     localStorage.setItem(KEY_STORAGE, key);
+    localStorage.setItem(OURS, "1");
     localStorage.removeItem(OLD_SCAN_KEY);
     sessionStorage.removeItem(KEY_STORAGE);
   } catch {}
+}
+
+export function isOurDevice(): boolean {
+  try {
+    return Boolean(readAdminKey() || localStorage.getItem(OURS));
+  } catch {
+    return false;
+  }
 }
 
 // Fired when the server turns the key down, so the sign-in form comes back.

@@ -14,6 +14,7 @@ import {
   RefreshCcw,
   Tags,
   XCircle,
+  Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,7 @@ import { useToast } from "@/hooks/use-toast";
 import { forgetAdminKey, readAdminKey, saveAdminKey } from "@/lib/adminKey";
 import { localDay, summarizeProfit } from "@shared/profitReport";
 import type { AccountCharge, ProfitRow, ProfitSettings, ProfitTotals } from "@shared/profitReport";
+import type { VisitCounts } from "@shared/shop";
 import AdminNav from "@/components/AdminNav";
 import { downloadCsv, shortDate, today } from "@/lib/admin";
 
@@ -364,6 +366,7 @@ export default function Dashboard() {
               <RepricerTile r={data.repricer} />
               <ReturnsTile r={data.returns} />
               <PickupCountTile p={data.pickups} />
+              <VisitorsTile adminKey={adminKey} />
               <SubscribersTile adminKey={adminKey} />
             </div>
 
@@ -584,6 +587,46 @@ function PickupCountTile({ p }: { p: Summary["pickups"] }) {
         </CardContent>
       </Card>
     </a>
+  );
+}
+
+const SOURCE_NAMES: Record<string, string> = { direct: "Typed it in or unknown", flyer: "Pickup flyer", "our website": "Our donation pages" };
+
+// People who opened the shop, without bots or our own devices. Owner only.
+function VisitorsTile({ adminKey }: { adminKey: string }) {
+  const [v, setV] = useState<VisitCounts | null>(null);
+  useEffect(() => {
+    const load = () =>
+      fetch("/api/shop/visits", { headers: { "x-admin-key": adminKey } })
+        .then(async (r) => { if (r.ok) setV(await r.json()); })
+        .catch(() => {});
+    void load();
+    const timer = setInterval(load, 60_000);
+    return () => clearInterval(timer);
+  }, [adminKey]);
+  if (!v) return null;
+  return (
+    <Card className="h-full">
+      <CardHeader className="pb-2">
+        <CardTitle className="flex items-center gap-2 text-base"><Users className="h-4 w-4 text-muted-foreground" aria-hidden />Shop visitors</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid grid-cols-3 gap-3">
+          <Big value={v.today.toLocaleString()} label="today" />
+          <Big value={v.week.toLocaleString()} label="last 7 days" />
+          <Big value={v.month.toLocaleString()} label="last 30 days" />
+        </div>
+        {v.sources.length > 0 && (
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-muted-foreground">Where they came from, last 30 days</div>
+            {v.sources.map((s) => <Line key={s.source} label={SOURCE_NAMES[s.source] ?? s.source.charAt(0).toUpperCase() + s.source.slice(1)} value={s.visitors.toLocaleString()} />)}
+          </div>
+        )}
+        <div className="text-xs text-muted-foreground">
+          Counting since {shortDate(v.started)}. Someone who comes back another day counts again. Bots and devices signed in here are left out.
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
