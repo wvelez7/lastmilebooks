@@ -87,6 +87,7 @@ export function SiteFooter() {
               Services
             </h3>
             <ul className="space-y-2 text-muted-foreground">
+              <li><a href="/shop" className="hover:text-foreground" data-testid="link-shop-footer">Shop used books</a></li>
               <li>
                 <a
                   href="/estate-library-cleanout.html"

@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Check, ChevronLeft, ChevronRight, ShoppingCart, X } from "lucide-react";
 import { findBooks, readRequest, searchWords } from "@shared/finder";
-import { FREE_SHIPPING_FROM, MAX_BOOKS } from "@shared/shop";
+import { bookPageTitle, bookPath, DEPARTMENTS, FREE_SHIPPING_FROM, listPageTitle, MAX_BOOKS, SHOP_TITLE } from "@shared/shop";
 import type { ShopBook } from "@shared/shop";
 import { ShopFrame } from "@/components/ShopFrame";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { DEPARTMENTS, lastCheckout, rememberCheckout, shuffled, totals, usd, useCart, useShop } from "@/lib/shop";
+import { serverMain } from "@/lib/serverPage";
+import { lastCheckout, rememberCheckout, shuffled, totals, usd, useCart, useShop } from "@/lib/shop";
 
 // The public shop. Prices and stock come from the server; see server/inventory/shop.ts.
 // Books with no picture show only in search results and on their own page.
@@ -16,7 +17,7 @@ import { DEPARTMENTS, lastCheckout, rememberCheckout, shuffled, totals, usd, use
 //   /shop/all              every book with a picture
 //   /shop/books/:slug      a department
 //   /shop/search/:words    search
-//   /shop/book/:id         one book
+//   /shop/book/:id-title   one book
 
 const PAGE = 48;
 const WRAP = "mx-auto max-w-7xl px-4 sm:px-6";
@@ -74,7 +75,7 @@ function AddButton({ book: b, shelf, big }: { book: ShopBook; shelf: Shelf; big?
 function BookCard({ book: b, shelf }: { book: ShopBook; shelf: Shelf }) {
   return (
     <div className="flex h-full flex-col" data-testid={`book-${b.id}`}>
-      <Link href={`/shop/book/${b.id}`} className="group block">
+      <Link href={bookPath(b)} className="group block">
         <Cover book={b} broken={shelf.broken.has(b.id)} onBroken={shelf.markBroken} className="h-52 rounded-md bg-secondary p-4 sm:h-64" />
         <h3 className="mt-3 line-clamp-2 text-[15px] font-semibold leading-snug group-hover:underline">{b.title}</h3>
       </Link>
@@ -271,7 +272,7 @@ function BookPage({ book: b, pictured, shelf }: { book: ShopBook; pictured: Shop
 }
 
 export default function Shop() {
-  const [path] = useLocation();
+  const [path, go] = useLocation();
   const { view, value } = useMemo(() => readPlace(path), [path]);
   const { data, isError, refetch } = useShop();
   const cart = useCart();
@@ -286,14 +287,15 @@ export default function Shop() {
   const pictured = useMemo(() => books.filter((b) => b.photo && !broken.has(b.id)), [books, broken]);
   const department = view === "books" ? DEPARTMENTS.find((d) => d.slug === value) : undefined;
   const search = view === "search" ? value.trim() : "";
-  const book = view === "book" ? byId.get(Number(value)) : undefined;
+  const book = view === "book" ? byId.get(parseInt(value, 10)) : undefined;
 
   const was = useRef(document.title);
   useEffect(() => () => { document.title = was.current; }, []);
   useEffect(() => {
-    const name = book?.title ?? department?.name ?? (search ? `Search: ${search}` : view === "all" ? "All books" : "");
-    document.title = name ? `${name} | Last Mile Books shop` : "Shop used books, $5 and under | Last Mile Books";
-  }, [book?.title, department?.name, search, view]);
+    if (view === "book" && !book) return; // not loaded yet, or gone: the server's title is right
+    const list = department?.name ?? (view === "all" ? "All books" : "");
+    document.title = book ? bookPageTitle(book) : search ? `Search: ${search} | Last Mile Books` : list ? listPageTitle(list) : SHOP_TITLE;
+  }, [book, department?.name, search, view]);
   useEffect(() => {
     window.scrollTo(0, 0);
     // The browser's Back button can bring this page back as it was left, mid-checkout.
@@ -345,9 +347,11 @@ export default function Shop() {
         throw new Error(body.error ?? "Something went wrong. Please try again.");
       }
       rememberCheckout(body.token);
-      window.location.href = body.url;
-      // An order already paid is a page of this site, so nothing reloads.
-      if (body.url.startsWith("/")) setPaying(false);
+      if (!body.url.startsWith("/")) window.location.href = body.url;
+      else { // already paid: that order's page, on this site
+        setPaying(false);
+        go(body.url);
+      }
     } catch (e) {
       setMessage(e instanceof TypeError ? "We couldn't reach the shop. Check your connection and try again." : (e as Error).message);
       setPaying(false);
@@ -356,6 +360,8 @@ export default function Shop() {
 
   const page = () => {
     if (!data) {
+      const sent = !isError && serverMain();
+      if (sent) return <div dangerouslySetInnerHTML={{ __html: sent }} />;
       return (
         <div className="px-4 py-24 text-center">
           <p>{isError ? "The shop didn't load." : "Loading books…"}</p>

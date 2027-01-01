@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { Search, ShoppingCart } from "lucide-react";
-import { FREE_SHIPPING_FROM } from "@shared/shop";
-import { DEPARTMENTS, usd } from "@/lib/shop";
+import { DEPARTMENTS, FREE_SHIPPING_FROM, RETURNS } from "@shared/shop";
+import { usd } from "@/lib/shop";
 
 // The shop's own header and footer. Its colors are .shop-theme in index.css.
 
@@ -75,13 +75,13 @@ export function ShopFrame({ children, search = "", department, cart }: Props) {
             <p className="mt-2 opacity-80">Every book is used, and most are the only copy we have. Covers are stock pictures, so yours may be a different printing. Many come from <a className="underline" href="https://openlibrary.org">Open Library</a>.</p>
           </div>
           <div>
-            <h2 className="font-serif text-base font-bold">Need help?</h2>
-            <p className="mt-2 opacity-80">If something is wrong with your order, email <a className="underline" href="mailto:haylee@lastmilebooks.com">haylee@lastmilebooks.com</a>.</p>
+            <h2 className="font-serif text-base font-bold">Returns and help</h2>
+            <p className="mt-2 opacity-80">{RETURNS} Our address is <a className="underline" href="mailto:haylee@lastmilebooks.com">haylee@lastmilebooks.com</a>.</p>
           </div>
           <div>
             <h2 className="font-serif text-base font-bold">Last Mile Books</h2>
             <ul className="mt-2 space-y-2 opacity-80">
-              <li><Link href="/" className="hover:underline" data-testid="link-home">Donate your books</Link></li>
+              <li><a href="/" className="hover:underline" data-testid="link-home">Donate your books</a></li>
               <li><a href="/privacy.html" className="hover:underline">Privacy</a></li>
             </ul>
           </div>

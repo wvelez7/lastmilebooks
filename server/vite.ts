@@ -4,6 +4,7 @@ import type { Server } from 'node:http';
 import viteConfig from "../vite.config";
 import fs from "node:fs";
 import path from "node:path";
+import { withPage } from "./inventory/shopPages";
 import { nanoid } from "nanoid";
 
 const viteLogger = createLogger();
@@ -49,7 +50,7 @@ export async function setupVite(server: Server, app: Express) {
         `src="/src/main.tsx?v=${nanoid()}"`,
       );
       const page = await vite.transformIndexHtml(url, template);
-      res.status(200).set({ "Content-Type": "text/html" }).end(page);
+      res.status(res.statusCode).set({ "Content-Type": "text/html" }).end(withPage(page, res.locals.page));
     } catch (e) {
       vite.ssrFixStacktrace(e as Error);
       next(e);

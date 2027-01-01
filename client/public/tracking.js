@@ -10,6 +10,8 @@
 
   // Admin pages (/#/admin, /#/inventory, /#/scan, ...) are never tracked.
   if (/^#\/(admin|inventory|scan|supplies|returns|repricer|ebay-repricer|profit|goodwill)/.test(location.hash)) return;
+  // Nor are order pages: their address is the buyer's key to the order.
+  if (/\/shop\/order\//.test(location.pathname + location.hash)) return;
 
   if (GOOGLE_ADS_ID) {
     var gt = document.createElement("script");

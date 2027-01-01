@@ -61,6 +61,12 @@ async function save(photo: string, key: string): Promise<string | null> {
   return file;
 }
 
+// On a white square, for shopping listings and link previews. Never enlarged.
+export async function squareCover(file: string): Promise<Buffer> {
+  const cover = await sharp(file).resize({ width: 600, height: 600, fit: "inside", withoutEnlargement: true }).toBuffer();
+  return sharp({ create: { width: 640, height: 640, channels: 3, background: "#fff" } }).composite([{ input: cover }]).jpeg({ quality: 85 }).toBuffer();
+}
+
 // Saves a few more, one at a time. An address that fails is tried again after the rest.
 const failed = new Map<string, number>();
 export async function saveSome(photos: string[], count: number): Promise<void> {
