@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { nextPart, SHOWS } from "@shared/stream";
 import type { ShowSlug, StreamData, StreamGenre, StreamRow } from "@shared/stream";
+import { BookCard, DISPLAY, Intro, INTRO_MS, LiveBar, Prices, Shipping } from "@/components/StreamTv";
+import type { TvColor } from "@/components/StreamTv";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -11,12 +13,19 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 // words are as big as the screen allows and the settings stay out of sight until a tap.
 // Each show has its own address (/#/live/history).
 
-const COLORS = ["#1f4d2e", "#1d3461", "#7a1f2b", "#0f5257", "#4b2354", "#7d3410"];
+const COLORS: TvColor[] = [
+  { deep: "#0a1f5c", bright: "#2f63e6" },
+  { deep: "#6b0b22", bright: "#d1284c" },
+  { deep: "#04434b", bright: "#119aa0" },
+  { deep: "#36125f", bright: "#8340d6" },
+  { deep: "#0a4226", bright: "#1b9457" },
+  { deep: "#70270a", bright: "#dd6420" },
+];
 const SPEEDS = { Slow: 0.03, Normal: 0.045, Fast: 0.07 }; // screen heights a second
 type Speed = keyof typeof SPEEDS;
 // Rows before the next genre: about two minutes at normal speed, either way up.
-const WIDE_TURN = 14;
-const TALL_TURN = 24;
+const WIDE_TURN = 12;
+const TALL_TURN = 18;
 const REST = 3500; // ms to read the first and last screens
 
 // Only genres someone ticked or unticked are saved, so a new one in the sheet shows up by itself.
@@ -83,43 +92,15 @@ function Timer({ end, onReset }: { end: number; onReset: () => void }) {
         e.stopPropagation(); // the rest of the screen opens the settings
         onReset();
       }}
-      className={`ml-[5vw] mt-[2vh] min-h-11 shrink-0 self-start rounded-[0.2em] px-[0.35em] text-[min(13vw,7vh)] font-bold leading-[1.3] tabular-nums landscape:absolute landscape:left-0 landscape:top-0 landscape:z-10 landscape:mt-[3vh] landscape:text-[min(6vw,12vh)] ${left === 0 ? "animate-pulse bg-[#ffd873] text-black" : "bg-black/35"}`}
+      className={`flex min-h-11 shrink-0 flex-col justify-center rounded-[0.5em] px-[0.9em] py-[0.35em] text-left text-white landscape:rounded-none landscape:px-[1.5em] landscape:py-[0.7em] ${left === 0 ? "animate-pulse bg-[#e11d2e]" : left < 5 * 60 ? "bg-[#e11d2e]" : "bg-[#14161c]"}`}
     >
-      {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
+      <span className="text-[0.8em] font-bold uppercase tracking-[0.15em] text-[#ffc93c] landscape:text-[1em]">Time left</span>
+      <span className={`${DISPLAY} text-[2.5em] font-extrabold leading-none tabular-nums landscape:text-[4.2em]`}>{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>
     </button>
   );
 }
 
-interface Turn { n: number; genre: string; color: string; rows: StreamRow[] }
-
-function Row({ row, flip }: { row: StreamRow; flip: boolean }) {
-  const [broken, setBroken] = useState<string[]>([]);
-  const books = row.titles.filter((t) => !broken.includes(t.cover)); // no picture, no book
-  if (books.length === 0) return null;
-  const covers = books.map((t) => (
-    // One shape for all, so nothing moves when a picture arrives.
-    <img key={t.cover} src={t.cover} alt="" onError={() => setBroken((b) => [...b, t.cover])} className="aspect-[2/3] h-[min(21vh,42vw)] shrink-0 rounded-[0.1em] bg-black/20 object-cover shadow-lg shadow-black/40 landscape:h-[min(36vh,24vw)]" />
-  ));
-  const words = (
-    <div className="min-w-0">
-      {row.name && <p className="font-bold">{row.name}</p>}
-      {books.map((t) => <p key={t.cover} className={row.name ? "mt-[0.15em] pl-[0.6em] -indent-[0.6em] text-[0.72em] text-[#ffe3a0]" : "font-bold"}>{t.title}</p>)}
-      {row.about && <p className="mt-[0.5em] text-[0.58em] leading-[1.25]">{row.about}</p>}
-    </div>
-  );
-  return (
-    <li className="pb-[0.8em] text-[min(7.6vw,6.5vh)] leading-[1.15] [overflow-wrap:anywhere] landscape:text-[min(4.4vw,8.5vh)]">
-      {books.length === 1 ? (
-        <div className={`flex items-center gap-[0.6em] ${flip ? "flex-row-reverse justify-between" : ""}`}>{covers}{words}</div>
-      ) : (
-        <>
-          {words}
-          <div className="mt-[0.4em] flex gap-[0.4em]">{covers}</div>
-        </>
-      )}
-    </li>
-  );
-}
+interface Turn { n: number; genre: string; color: TvColor; rows: StreamRow[] }
 
 function Authors({ turn, speed, paused, onDone }: { turn: Turn; speed: number; paused: boolean; onDone: () => void }) {
   const frame = useRef<HTMLDivElement>(null);
@@ -137,10 +118,11 @@ function Authors({ turn, speed, paused, onDone }: { turn: Turn; speed: number; p
       const far = Math.max(0, ul.offsetHeight - box.clientHeight);
       const travel = (far / (window.innerHeight * speed)) * 1000;
       const rest = far > 0 ? REST : REST + turn.rows.length * 700; // it all fits, so give time to read it
-      const total = travel + rest * 2;
+      const first = rest + INTRO_MS; // the title screen covers the list at the start
+      const total = first + travel + rest;
       const to = `translateY(${-far}px)`;
       const a = ul.animate(
-        [{ transform: "translateY(0)" }, { transform: "translateY(0)", offset: rest / total }, { transform: to, offset: 1 - rest / total }, { transform: to }],
+        [{ transform: "translateY(0)" }, { transform: "translateY(0)", offset: first / total }, { transform: to, offset: 1 - rest / total }, { transform: to }],
         { duration: total, fill: "forwards" },
       );
       a.onfinish = () => done.current();
@@ -163,9 +145,9 @@ function Authors({ turn, speed, paused, onDone }: { turn: Turn; speed: number; p
   }, [paused]);
 
   return (
-    <div ref={frame} className="min-h-0 flex-1 overflow-hidden">
-      <ul ref={list} className="py-[1vh]">
-        {turn.rows.map((r, i) => <Row key={i} row={r} flip={i % 2 === 1} />)}
+    <div ref={frame} className="min-h-0 flex-1 overflow-hidden px-[1em] landscape:px-[1.6em]">
+      <ul ref={list} className="pt-[1em]">
+        {turn.rows.map((r, i) => <BookCard key={i} row={r} flip={i % 2 === 1} color={turn.color} />)}
       </ul>
     </div>
   );
@@ -211,7 +193,7 @@ function PromoPicker({ saved, save, dark }: { saved: Saved; save: (s: Saved) => 
 
 function ShowPicker({ genres, saved, save, onPick }: { genres: StreamGenre[] | undefined; saved: Saved; save: (s: Saved) => void; onPick: (show: ShowSlug) => void }) {
   return (
-    <main className="flex min-h-[100dvh] flex-col justify-center gap-6 px-4 py-8 text-white sm:px-10" style={{ backgroundColor: COLORS[0] }}>
+    <main className="flex min-h-[100dvh] flex-col justify-center gap-6 px-4 py-8 text-white sm:px-10" style={{ background: `linear-gradient(160deg, ${COLORS[0].bright}, ${COLORS[0].deep} 60%)` }}>
       <section className="space-y-3">
         <h1 className="font-serif text-3xl font-bold sm:text-4xl">What's the price today?</h1>
         <PromoPicker saved={saved} save={save} dark />
@@ -223,7 +205,7 @@ function ShowPicker({ genres, saved, save, onPick }: { genres: StreamGenre[] | u
             key={s.slug}
             type="button"
             className={`min-h-20 rounded-xl border-2 border-white/30 px-6 py-4 text-left text-2xl font-bold hover:border-white focus-visible:border-white sm:min-h-24 sm:text-3xl ${s.slug === "all" ? "sm:col-span-2" : ""}`}
-            style={{ backgroundColor: COLORS[(i + 1) % COLORS.length] }}
+            style={{ background: `linear-gradient(135deg, ${COLORS[(i + 1) % COLORS.length].bright}, ${COLORS[(i + 1) % COLORS.length].deep})` }}
             onClick={() => onPick(s.slug)}
           >
             {s.name}
@@ -286,38 +268,50 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
     return () => clearTimeout(t);
   }, []);
 
+  const color = turn?.color ?? COLORS[0];
   const fullScreen = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
 
   return (
     <>
       <main
-        className="fixed inset-0 flex cursor-pointer select-none flex-col overflow-hidden text-white transition-colors duration-700"
-        style={{ backgroundColor: turn?.color ?? COLORS[0], paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
+        className="fixed inset-0 flex cursor-pointer select-none flex-col overflow-hidden text-[min(4.2vw,2.4vh)] text-white landscape:flex-row landscape:text-[min(1.7vw,2.6vh)]"
+        style={{ backgroundColor: color.deep, paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
         onClick={() => setSettings(true)}
       >
-        <Timer end={end} onReset={() => setEnd(timerEnd(true))} />
-        {turn ? (
-          <div key={turn.n} className="flex min-h-0 flex-1 animate-in flex-col gap-[2vh] px-[5vw] pt-[3vh] duration-700 fade-in landscape:flex-row landscape:gap-[4vw]">
-            <header className="shrink-0 border-b-4 border-[#ffd873] pb-[2vh] landscape:flex landscape:w-[38%] landscape:flex-col landscape:justify-center landscape:border-b-0 landscape:border-r-4 landscape:pb-[3vh] landscape:pr-[3vw] landscape:pt-[17vh]">
-              <p className="text-[min(5vw,3.5vh)] font-medium text-[#ffd873] landscape:text-[min(2.6vw,5vh)]">{show.name}</p>
-              <h1 className="text-balance font-serif text-[min(13vw,9vh)] font-bold leading-none landscape:text-[min(5.6vw,11vh)]">{turn.genre}</h1>
-              <div className="mt-[1.5vh] flex flex-wrap items-center gap-x-[3vw] gap-y-[1vh] landscape:mt-[3vh] landscape:flex-col landscape:items-start">
-                {promos.map((p) => (
-                  <p key={p.text} className={`rounded-[0.2em] bg-[#ffd873] px-[0.4em] py-[0.1em] font-bold leading-[1.2] text-black ${promos.length > 2 ? "text-[min(4.6vw,3.2vh)] landscape:text-[min(2.6vw,5vh)]" : "text-[min(6.2vw,4.2vh)] landscape:text-[min(3.7vw,7.5vh)]"}`}>{p.text}</p>
-                ))}
-                <p className="text-balance text-[min(4.6vw,3vh)] font-medium leading-tight landscape:text-[min(2.3vw,4.6vh)]">Buy more {show.slug === "dvds" ? "DVDs" : "books"} to save on shipping</p>
-              </div>
-            </header>
-            <Authors turn={turn} speed={SPEEDS[saved.speed]} paused={paused || settings} onDone={advance} />
+        <aside className="z-20 flex shrink-0 flex-col bg-white text-[#14161c] shadow-[0_0_2em_rgba(0,0,0,0.45)] landscape:w-[36%]">
+          <div className="flex items-center gap-[1em] p-[0.7em] landscape:block landscape:p-0">
+            <Timer end={end} onReset={() => setEnd(timerEnd(true))} />
+            <LiveBar show={show.name} className="flex flex-wrap landscape:hidden" />
           </div>
-        ) : (
-          <p className="m-auto max-w-[80vw] text-center text-2xl">
-            {data ? "Nothing in the inventory for this show yet. Tap to choose another show." : isError ? "Can't reach the site. Trying again…" : "Loading…"}
-          </p>
-        )}
+          <div className="flex flex-col gap-[0.7em] px-[1em] pb-[0.8em] landscape:min-h-0 landscape:flex-1 landscape:justify-evenly landscape:px-[1.5em] landscape:py-[1em]">
+            {turn && (
+              <header key={turn.n} className="animate-in duration-700 fade-in slide-in-from-left-8">
+                <p className="text-[1em] font-bold uppercase tracking-[0.12em] text-[#d3182c] landscape:text-[1.1em]">Now showing</p>
+                <h1 className={`${DISPLAY} text-balance text-[2.1em] font-extrabold leading-[0.98] tracking-tight landscape:text-[3.3em]`} style={{ color: color.deep }}>{turn.genre}</h1>
+              </header>
+            )}
+            {promos.length > 0 && <Prices promos={promos.map((p) => p.text)} />}
+          </div>
+          <Shipping thing={show.slug === "dvds" ? "DVDs" : "books"} />
+        </aside>
+
+        <section className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: `radial-gradient(circle at 70% 10%, ${color.bright}, ${color.deep} 80%)` }}>
+          <div className="stream-sweep absolute -inset-y-1/4 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/10 to-transparent" aria-hidden />
+          <LiveBar show={show.name} className="relative z-20 hidden bg-black/35 px-[1.6em] py-[0.7em] landscape:flex" />
+          {turn ? (
+            <div key={turn.n} className="relative flex min-h-0 flex-1 flex-col">
+              <Authors turn={turn} speed={SPEEDS[saved.speed]} paused={paused || settings} onDone={advance} />
+              <Intro genre={turn.genre} color={turn.color} covers={Array.from(new Set(turn.rows.flatMap((r) => r.titles.map((t) => t.cover)))).slice(0, 5)} />
+            </div>
+          ) : (
+            <p className="m-auto max-w-[80%] text-center text-[1.6em]">
+              {data ? "Nothing in the inventory for this show yet. Tap to choose another show." : isError ? "Can't reach the site. Trying again…" : "Loading…"}
+            </p>
+          )}
+        </section>
         <button
           type="button"
-          className={`absolute right-3 top-3 min-h-11 rounded-full bg-black/50 px-4 text-sm transition-opacity duration-700 focus-visible:opacity-100 ${hint ? "" : "opacity-0"}`}
+          className={`absolute bottom-3 right-3 z-20 min-h-11 rounded-full bg-black/70 px-4 text-sm transition-opacity duration-700 focus-visible:opacity-100 ${hint ? "" : "opacity-0"}`}
         >
           Tap for settings
         </button>
