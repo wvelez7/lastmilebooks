@@ -1,5 +1,5 @@
 import type { GarageBook } from "./finder";
-import { popularity } from "./popular";
+import { known as knownBook } from "./popular";
 
 // The stream display (/#/live): the genres, authors, titles and covers in the garage boxes,
 // for people watching a Whatnot show. Anyone can open it, so it carries nothing else.
@@ -13,7 +13,7 @@ export const SHOWS = [
 ] as const;
 export type ShowSlug = (typeof SHOWS)[number]["slug"];
 
-export interface StreamTitle { title: string; cover: string | null; popular: number }
+export interface StreamTitle { title: string; cover: string; popular: number; about: string | null }
 export interface StreamAuthor { name: string; titles: StreamTitle[] } // a blank name = only the title is known
 export interface StreamGenre { name: string; shows: ShowSlug[]; authors: StreamAuthor[] }
 export interface StreamData { genres: StreamGenre[] }
@@ -86,7 +86,7 @@ export function streamGenres(books: Book[]): StreamGenre[] {
   const known = new Set(books.map((b) => leadName(b.author).toLowerCase()));
   const genres = new Map<string, { shows: Set<ShowSlug>; books: number; authors: Map<string, StreamAuthor> }>();
   for (const b of books) {
-    if (b.quantity < 1) continue;
+    if (b.quantity < 1 || !b.cover) continue; // Wes wants only books with a cover picture
     const { genre: name, shows } = placeOf(b);
     const genre = genres.get(name) ?? { shows: new Set(), books: 0, authors: new Map() };
     genres.set(name, genre);
@@ -101,12 +101,11 @@ export function streamGenres(books: Book[]): StreamGenre[] {
     const author = genre.authors.get(key) ?? { name: who, titles: [] };
     // "Pegasus Bridge" and "Pegasus Bridge: June 6, 1944" are the same book.
     const same: StreamTitle | undefined = author.titles.find((t: StreamTitle) => t.title === b.title || t.title.startsWith(`${b.title}:`) || b.title.startsWith(`${t.title}:`));
-    if (same) same.cover ??= b.cover;
-    else author.titles.push({ title: b.title, cover: b.cover, popular: popularity(b.title, who) });
+    if (!same) author.titles.push({ title: b.title, cover: b.cover, ...knownBook(b.title, b.author, who) });
     genre.authors.set(key, author);
   }
   const best = (a: StreamAuthor) => a.titles[0].popular;
-  for (const g of Array.from(genres.values())) for (const a of Array.from(g.authors.values())) a.titles.sort((x, y) => y.popular - x.popular || Number(!!y.cover) - Number(!!x.cover));
+  for (const g of Array.from(genres.values())) for (const a of Array.from(g.authors.values())) a.titles.sort((x, y) => y.popular - x.popular);
   return Array.from(genres)
     .sort(([, a], [, b]) => b.books - a.books)
     .map(([name, g]) => ({
@@ -117,37 +116,32 @@ export function streamGenres(books: Book[]): StreamGenre[] {
 
 // ---- Taking turns -------------------------------------------------------------------------------
 
-const AT_ONCE = 3; // titles by one author, so 18 by the same one don't fill the screen
+export interface StreamRow { name: string; titles: StreamTitle[]; about: string | null }
 
-export interface StreamRow { name: string; titles: string[]; covers: string[] }
-
-// The next part of a genre's list, before another genre gets its turn. It carries on
-// from there next time round. Authors with more titles come back after everyone else.
-export function nextPart(authors: StreamAuthor[], from: number): { rows: StreamRow[]; next: number } {
-  const parts: StreamAuthor[] = [];
-  const most = Math.max(0, ...authors.map((a) => a.titles.length));
-  for (let i = 0; i < most; i += AT_ONCE) {
-    for (const a of authors) if (a.titles.length > i) parts.push({ name: a.name, titles: a.titles.slice(i, i + AT_ONCE) });
-  }
-  const start = from < parts.length ? from : 0;
-  // A few left over join this turn instead of getting a nearly empty one.
-  const end = parts.length - start <= 8 ? parts.length : start + 6;
-  return { rows: mixed(parts.slice(start, end)), next: end >= parts.length ? 0 : end };
+// A genre's whole list as rows. A book with a sentence about it gets a row to itself, and an
+// author's other books share rows of up to three. The two kinds are spread evenly through the list.
+function rowsOf(authors: StreamAuthor[]): StreamRow[] {
+  const mine = authors.map((a) => {
+    const rows: StreamRow[] = [];
+    for (let i = 0; i < a.titles.length; ) {
+      const alone = a.titles[i].about !== null && !rows[rows.length - 1]?.about;
+      const titles = a.titles.slice(i, i + (alone ? 1 : 3));
+      rows.push({ name: a.name, titles, about: titles.length === 1 ? titles[0].about : null });
+      i += titles.length;
+    }
+    return rows;
+  });
+  // Everyone's first row, then everyone's second, so one author doesn't fill the screen.
+  const all: StreamRow[] = [];
+  for (let i = 0; mine.some((rows) => rows.length > i); i++) for (const rows of mine) if (rows[i]) all.push(rows[i]);
+  const spread = (rows: StreamRow[]) => rows.map((row, i) => ({ row, at: (i + 0.5) / rows.length }));
+  return [...spread(all.filter((r) => r.about)), ...spread(all.filter((r) => !r.about))].sort((a, b) => a.at - b.at).map((r) => r.row);
 }
 
-// Half the rows get covers, the likeliest sellers first, and take turns with plain rows.
-function mixed(parts: StreamAuthor[]): StreamRow[] {
-  const best = (a: StreamAuthor) => Math.max(0, ...a.titles.filter((t) => t.cover).map((t) => t.popular));
-  const pictured = new Set(parts.filter((a) => a.titles.some((t) => t.cover)).sort((a, b) => best(b) - best(a)).slice(0, Math.ceil(parts.length / 2)));
-  const row = (a: StreamAuthor): StreamRow => {
-    const covers = pictured.has(a) ? a.titles.filter((t) => t.cover).map((t) => t.cover!) : [];
-    return { name: a.name, titles: a.titles.map((t) => t.title), covers: best(a) > 0 ? covers : covers.slice(0, 1) };
-  };
-  const [pictures, plain] = [parts.filter((a) => pictured.has(a)), parts.filter((a) => !pictured.has(a))];
-  const rows: StreamRow[] = [];
-  for (let i = 0; i < Math.max(pictures.length, plain.length); i++) {
-    if (pictures[i]) rows.push(row(pictures[i]));
-    if (plain[i]) rows.push(row(plain[i]));
-  }
-  return rows;
+// The next part of a genre's list. It carries on from there next time round. A short list
+// repeats to fill its turn, up to five times.
+export function nextPart(authors: StreamAuthor[], from: number, turn: number): { rows: StreamRow[]; next: number } {
+  const all = rowsOf(authors);
+  const count = Math.min(turn, all.length * 5);
+  return { rows: Array.from({ length: count }, (_, i) => all[(from + i) % all.length]), next: (from + count) % all.length };
 }
