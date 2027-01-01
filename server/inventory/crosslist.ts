@@ -101,6 +101,7 @@ export async function crosslistToEbay(sku: string, price: number, by: string): P
         price,
         quantity: book.quantity,
         amazonPhoto: () => amazon.coverPhoto(book.asin, book.isbn13),
+        bookDetails: () => amazon.bookDetails(book.asin, book.isbn13),
       });
     } catch (e) {
       inventoryStore.log("error", `eBay listing failed: ${(e as Error).message}`, sku);
