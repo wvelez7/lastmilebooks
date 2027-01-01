@@ -35,7 +35,7 @@ sqlite.exec(`
 `);
 
 interface Pin { id: number; day: string; board: string; path: string; title: string; description: string; books: string; created_at: string }
-interface Draft { path: string; heading: string; line: string; title: string; description: string; books: ShopBook[]; covers: string[] }
+interface Draft { path: string; heading: string; line: string; title: string; description: string; books: ShopBook[]; covers: string[]; photo?: string }
 
 const BOARDS: Record<string, { name: string; departments: string[] }> = {
   bundles: { name: "Used book bundles", departments: [] },
@@ -81,6 +81,26 @@ async function plain(file: string): Promise<boolean> {
   const { entropy, sharpness } = await sharp(file).stats();
   return entropy < 3.4 || sharpness < 0.7;
 }
+
+// Wes's own photos of the stock, each used once. Every third pin is one while they last.
+// To add one, crop it to 1000 by 700 and keep out faces, addresses and the symbols above.
+const PHOTOS = [
+  {
+    file: "history-stack.jpg", board: "historical-fiction", path: "/shop/books/historical-fiction", heading: "Historical fiction, one stack at a time", line: "Used books, $3 to $5 each",
+    title: "A stack of used historical fiction and royal history",
+    description: "One of our stacks, photographed while sorting: novels and history with plenty of kings, queens and cathedrals. Each copy is one of a kind, so see the page for what's in stock today.",
+  },
+  {
+    file: "pacific-box.jpg", board: "world-war-2", path: "/shop/books/pacific", heading: "Inside a box of Pacific war paperbacks", line: "Used books, $3 to $5 each",
+    title: "A box of used Pacific war paperbacks",
+    description: "A look inside one of our boxes: vintage paperbacks about Midway, Guadalcanal, Leyte and the carrier war. Each copy is one of a kind, so see the page for what's in stock today.",
+  },
+  {
+    file: "paperback-stacks.jpg", board: "true-stories", path: "/shop/books/history", heading: "Fresh from the sorting table", line: "Used history books, $3 to $5 each",
+    title: "Used history paperbacks on our sorting table",
+    description: "Paperbacks on the table where we sort every donated book by hand, from Dickens to the war in the Pacific. Each copy is one of a kind, so see the page for what's in stock today.",
+  },
+];
 
 type Cover = (b: ShopBook) => Promise<string | null>; // the saved picture's path
 
@@ -157,7 +177,7 @@ async function words(text: string, color: string, size: number, width: number, h
   }
 }
 
-export async function drawPin(d: Pick<Draft, "heading" | "line" | "covers">): Promise<Buffer> {
+export async function drawPin(d: Pick<Draft, "heading" | "line" | "covers" | "photo">): Promise<Buffer> {
   const centered = (w: { data: Buffer; width: number; height: number }, top: number): OverlayOptions => ({ input: w.data, left: Math.round((W - w.width) / 2), top: Math.round(top) });
   const band = (height: number, background: string) => sharp({ create: { width: W, height, channels: 3, background } }).png().toBuffer();
   const heading = await words(d.heading, "#ffffff", 96, W - 120, 220);
@@ -168,6 +188,11 @@ export async function drawPin(d: Pick<Draft, "heading" | "line" | "covers">): Pr
     { input: await band(TOP, "#141f34"), left: 0, top: 0 }, { input: await band(BOTTOM, "#c5371b"), left: 0, top: H - BOTTOM },
     centered(heading, (TOP - block) / 2), centered(line, (TOP - block) / 2 + heading.height + 34), centered(foot, H - BOTTOM + (BOTTOM - foot.height) / 2),
   ];
+  if (d.photo) {
+    const offer = await words("Free US shipping from $30", "#141f34", 60, W - 120);
+    layers.push({ input: path.resolve("server/pin-photos", d.photo), left: 0, top: TOP }, centered(offer, TOP + 700 + (H - BOTTOM - TOP - 700 - offer.height) / 2));
+    return sharp({ create: { width: W, height: H, channels: 3, background: "#eef1f6" } }).composite(layers).jpeg({ quality: 88 }).toBuffer();
+  }
   const rows = d.covers.length === 4 ? [2, 2] : d.covers.length === 5 ? [3, 2] : [3, 3];
   const cellW = 300, cellH = (H - TOP - BOTTOM - 40) / 2;
   let i = 0;
@@ -188,6 +213,11 @@ const california = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFor
 async function makePin(board: string, day: string, books: ShopBook[], cover: Cover): Promise<boolean> {
   const draft = await (board === "bundles" ? bundleDraft(books, cover) : departmentDraft(board, books, cover));
   if (!draft) return false;
+  await publish(draft, board, day);
+  return true;
+}
+
+async function publish(draft: Draft, board: string, day: string): Promise<void> {
   const picture = await drawPin(draft);
   fs.mkdirSync(DIR, { recursive: true });
   // The row is undone if the picture can't be written.
@@ -197,7 +227,6 @@ async function makePin(board: string, day: string, books: ShopBook[], cover: Cov
     fs.writeFileSync(path.join(DIR, `${lastInsertRowid}.jpg`), picture);
   })();
   console.log(`[pins] made "${draft.title}" for ${BOARDS[board].name}`);
-  return true;
 }
 
 export async function makeTodaysPin(all: ShopBook[], cover: Cover): Promise<void> {
@@ -210,6 +239,8 @@ export async function makeTodaysPin(all: ShopBook[], cover: Cover): Promise<void
   for (const board of empty) await makePin(board, day, books, cover);
   if (sqlite.prepare("SELECT 1 FROM shop_pins WHERE day = ?").get(day)) return;
   const { n } = sqlite.prepare("SELECT COUNT(*) AS n FROM shop_pins").get() as { n: number };
+  const photo = PHOTOS.find((p) => !sqlite.prepare("SELECT 1 FROM shop_pins WHERE title = ?").get(p.title));
+  if (photo && n % 3 === 0) return publish({ ...photo, photo: photo.file, books: [], covers: [] }, photo.board, day);
   for (let i = 0; i < WEEK.length; i++) if (await makePin(WEEK[(n + i) % WEEK.length], day, books, cover)) return;
 }
 
