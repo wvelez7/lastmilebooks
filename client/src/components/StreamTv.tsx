@@ -1,5 +1,5 @@
 import { Star, Truck } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { StreamRow } from "@shared/stream";
 
 // The TV shopping look of the stream display (/#/live). Sizes are in em, from a base set
@@ -9,14 +9,37 @@ export interface TvColor { deep: string; bright: string }
 export const DISPLAY = "font-['Bricolage_Grotesque',system-ui,sans-serif]";
 const GOLD = "#ffc93c";
 
-export function LiveBar({ show, className }: { show: string; className: string }) {
+const PAGE_MS = 8000;
+
+// What's for sale: the show's categories, taking turns with the authors in the one scrolling by.
+// Long lists come a page at a time. Give it a new key for each turn.
+export function Available({ genres, now, color, authors, turn, size }: { genres: string[]; now: string; color: TvColor; authors: string[]; turn: number; size: number }) {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), PAGE_MS);
+    return () => clearInterval(t);
+  }, []);
+  const isAuthors = tick % 2 === 1 && authors.length > 0;
+  const list = isAuthors ? authors : genres;
+  const pages = Math.ceil(list.length / size);
+  // Categories start at the one on screen. Authors start further on each turn, so all get seen.
+  const first = isAuthors ? turn * 7 : Math.floor(Math.max(0, genres.indexOf(now)) / size);
+  const page = (first + Math.floor(tick / 2)) % pages;
+  const lines = list.slice(page * size, (page + 1) * size);
+  const fit = Math.max(0.7, Math.min(1, 18 / Math.max(...lines.map((l) => l.length)))); // the longest line fits
   return (
-    <div className={`items-center gap-[0.7em] ${className}`}>
-      <span className="flex items-center gap-[0.4em] rounded-[0.25em] bg-[#e11d2e] px-[0.55em] py-[0.15em] text-[1.15em] font-extrabold tracking-wider text-white">
-        <span className="h-[0.55em] w-[0.55em] animate-pulse rounded-full bg-white" />LIVE
-      </span>
-      <span className={`${DISPLAY} whitespace-nowrap text-[1.35em] font-extrabold leading-none`}>Last Mile Books</span>
-      <span className="ml-auto hidden whitespace-nowrap text-[1.05em] font-semibold opacity-90 landscape:block">{show}</span>
+    <div className="min-w-0">
+      <div key={`${isAuthors}${page}`} className="animate-in duration-500 fade-in slide-in-from-left-4">
+        <p className="mb-[0.3em] text-[0.85em] font-bold uppercase tracking-[0.1em] text-[#d3182c] landscape:text-[1.1em]">{isAuthors ? "Available authors" : "Available categories"}</p>
+        <ul className={`${DISPLAY} text-[1.2em] font-bold landscape:text-[1.7em]`}>
+          {/* Short pages keep their empty lines, so the prices below never move. */}
+          {Array.from({ length: Math.min(size, Math.max(genres.length, authors.length)) }, (_, i) => lines[i]).map((name, i) => (
+            <li key={i} className="-ml-[0.45em] flex h-[1.4em] items-center rounded-[0.3em] px-[0.45em]" style={!isAuthors && name === now ? { backgroundColor: color.deep, color: "#fff" } : undefined}>
+              <span className="truncate" style={{ fontSize: `${fit}em` }}>{name}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }
@@ -113,7 +136,7 @@ export function Intro({ genre, covers, color }: { genre: string; covers: string[
         ))}
       </div>
       <div>
-        <p className="text-[1.5em] font-bold uppercase tracking-[0.2em]" style={{ color: GOLD }}>Now showing</p>
+        <p className="text-[1.5em] font-bold uppercase tracking-[0.2em]" style={{ color: GOLD }}>Available now</p>
         <p className={`${DISPLAY} text-balance px-[0.4em] text-[3.2em] font-extrabold leading-none landscape:text-[4.4em]`}>{genre}</p>
       </div>
     </div>

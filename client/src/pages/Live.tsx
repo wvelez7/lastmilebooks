@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { nextPart, SHOWS } from "@shared/stream";
 import type { ShowSlug, StreamData, StreamGenre, StreamRow } from "@shared/stream";
-import { BookCard, DISPLAY, Intro, INTRO_MS, LiveBar, Prices, Shipping } from "@/components/StreamTv";
+import { Available, BookCard, DISPLAY, Intro, INTRO_MS, Prices, Shipping } from "@/components/StreamTv";
 import type { TvColor } from "@/components/StreamTv";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -279,25 +279,28 @@ function Display({ show, data, isError, saved, save, go }: DisplayProps) {
         onClick={() => setSettings(true)}
       >
         <aside className="z-20 flex shrink-0 flex-col bg-white text-[#14161c] shadow-[0_0_2em_rgba(0,0,0,0.45)] landscape:w-[36%]">
-          <div className="flex items-center gap-[1em] p-[0.7em] landscape:block landscape:p-0">
-            <Timer end={end} onReset={() => setEnd(timerEnd(true))} />
-            <LiveBar show={show.name} className="flex flex-wrap landscape:hidden" />
-          </div>
-          <div className="flex flex-col gap-[0.7em] px-[1em] pb-[0.8em] landscape:min-h-0 landscape:flex-1 landscape:justify-evenly landscape:px-[1.5em] landscape:py-[1em]">
-            {turn && (
-              <header key={turn.n} className="animate-in duration-700 fade-in slide-in-from-left-8">
-                <p className="text-[1em] font-bold uppercase tracking-[0.12em] text-[#d3182c] landscape:text-[1.1em]">Now showing</p>
-                <h1 className={`${DISPLAY} text-balance text-[2.1em] font-extrabold leading-[0.98] tracking-tight landscape:text-[3.3em]`} style={{ color: color.deep }}>{turn.genre}</h1>
-              </header>
-            )}
-            {promos.length > 0 && <Prices promos={promos.map((p) => p.text)} />}
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-[0.8em] p-[0.7em] landscape:flex landscape:min-h-0 landscape:flex-1 landscape:flex-col landscape:items-stretch landscape:gap-0 landscape:p-0">
+            <div className="landscape:flex"><Timer end={end} onReset={() => setEnd(timerEnd(true))} /></div>
+            <div className="contents landscape:flex landscape:min-h-0 landscape:flex-1 landscape:flex-col landscape:justify-evenly landscape:px-[1.5em]">
+              {turn && (
+                <Available
+                  key={turn.n}
+                  turn={turn.n}
+                  now={turn.genre}
+                  color={color}
+                  genres={on.map((g) => g.name)}
+                  authors={on.find((g) => g.name === turn.genre)?.authors.map((a) => a.name).filter(Boolean) ?? []}
+                  size={window.innerWidth < window.innerHeight ? 4 : [9, 5, 5, 4][promos.length] ?? 3}
+                />
+              )}
+              {promos.length > 0 && <div className="col-span-2"><Prices promos={promos.map((p) => p.text)} /></div>}
+            </div>
           </div>
           <Shipping thing={show.slug === "dvds" ? "DVDs" : "books"} />
         </aside>
 
         <section className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={{ background: `radial-gradient(circle at 70% 10%, ${color.bright}, ${color.deep} 80%)` }}>
           <div className="stream-sweep absolute -inset-y-1/4 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/10 to-transparent" aria-hidden />
-          <LiveBar show={show.name} className="relative z-20 hidden bg-black/35 px-[1.6em] py-[0.7em] landscape:flex" />
           {turn ? (
             <div key={turn.n} className="relative flex min-h-0 flex-1 flex-col">
               <Authors turn={turn} speed={SPEEDS[saved.speed]} paused={paused || settings} onDone={advance} />
