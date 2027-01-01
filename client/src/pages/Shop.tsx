@@ -102,7 +102,7 @@ function BookRow({ title, href, books, shelf }: { title: string; href?: string; 
           <Button variant="outline" size="icon" className="hidden md:inline-flex" aria-label={`More ${title}`} onClick={() => move(1)}><ChevronRight className="h-5 w-5" /></Button>
         </div>
       </div>
-      <ul ref={row} className="mt-5 flex snap-x gap-4 overflow-x-auto pb-3 md:gap-6">
+      <ul ref={row} className="mt-5 flex snap-x gap-4 overflow-x-auto pb-3 [scrollbar-width:none] md:gap-6 [&::-webkit-scrollbar]:hidden">
         {books.map((b) => <li key={b.id} className="w-40 shrink-0 snap-start sm:w-52"><BookCard book={b} shelf={shelf} /></li>)}
       </ul>
     </section>
