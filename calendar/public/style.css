@@ -170,3 +170,8 @@ dialog textarea{width:100%;font:inherit;color:inherit;background:transparent;bor
 #pn{position:absolute;left:1.6rem;right:1.6rem;bottom:6.4rem;z-index:2;color:#fff;pointer-events:none;text-shadow:0 1px 8px #150a1a}#pn b{font-size:1.7rem}#pn small{font-size:max(12px,.8rem)}#pn a{color:inherit;pointer-events:auto}.amb #pn{bottom:1.6rem;left:2.4rem}.amb #pn b{font-size:2.2rem}
 .amb #pn a{pointer-events:none}#photos::after{content:"";position:absolute;inset:60% 0 0;background:linear-gradient(transparent,#150a1acc);z-index:1;pointer-events:none}
 @media(max-width:860px){#pn{bottom:11rem;left:1.2rem}#pn b{font-size:1.3rem}}
+/* plan my week */
+.wr{display:grid;grid-template-columns:7rem minmax(0,1fr) auto;gap:.8rem;align-items:center;min-height:60px;padding:.5rem 0;border-top:1px solid var(--line);font-weight:600}.wr small{display:block;font-weight:400;color:var(--soft);font-size:max(13px,.85rem)}.wr b{font-size:1.1rem;overflow-wrap:anywhere}.wb{display:flex;gap:.4rem}.wb .btn{padding-inline:.9rem}#wk h3{margin:1.2rem 0 .2rem}#wk .note{margin:0}
+@media(max-width:860px){.wr{grid-template-columns:5.6rem minmax(0,1fr)}.wb{grid-column:2}}
+@media(max-width:860px){#plan .head{flex-wrap:wrap}#plan .head h1{flex:1 0 100%}}
+@media(max-width:860px){#plan .head{margin-bottom:.8rem}#plan h1{margin-bottom:0}}

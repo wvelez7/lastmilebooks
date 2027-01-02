@@ -91,6 +91,17 @@ test('dinners and groceries', async () => {
   await call(ann, 'POST', '/api/groceries', { id: beef, title: 'Chicken' }); await call(ann, 'POST', '/api/got', { id: beef, got: 1 }); await call(sam, 'POST', '/api/groceries/clear', {}); assert.deepEqual(await list(), ['Salsa', 'Milk']); assert.equal((await call(sam, 'POST', '/api/got', { id: beef, got: 1 })).s, 404);
   await call(sam, 'POST', '/api/meals', { day: t, title: '' }); assert.deepEqual((await look()).meals, {});
 });
+test('a week of dinners', async () => {
+  const t = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), on = i => new Date(Date.parse(t) + i * 864e5).toISOString().slice(0, 10), list = async () => (await look(ann)).groceries.map(g => g.title + (g.got ? '*' : ''));
+  const had = (await look()).groceries; for (const g of had) await call(sam, 'DELETE', '/api/groceries/' + g.id);
+  await call(sam, 'POST', '/api/meals', { day: on(3), title: 'Ours' }); const buy = ['Rice (2 lb)', ...Array.from({ length: 60 }, (_, i) => 'Thing ' + i)];
+  assert.equal((await call(sam, 'POST', '/api/week', { days: [{ day: on(3), title: 'Other' }, { day: on(4), title: 'Soup' }], buy })).s, 200); const m = (await look()).meals; assert.equal(m[on(3)], 'Ours'); assert.equal(m[on(4)], 'Soup'); assert.equal((await list()).length, 61);
+  assert.equal((await call(sam, 'POST', '/api/week', { days: [{ day: on(5), title: 'Late' }, { day: 'x', title: 'Bad' }] })).s, 400); assert.equal((await look()).meals[on(5)], undefined);
+  for (const g of (await look()).groceries.slice(1)) await call(sam, 'DELETE', '/api/groceries/' + g.id); const add = x => call(sam, 'POST', '/api/groceries', { add: [x] });
+  await add('rice'); assert.deepEqual(await list(), ['Rice (2 lb)']); await add('Rice (1 lb)'); assert.deepEqual(await list(), ['Rice (2 lb)', 'Rice (1 lb)']); await call(sam, 'DELETE', '/api/groceries/' + (await look()).groceries[1].id);
+  await call(sam, 'POST', '/api/got', { id: (await look()).groceries[0].id, got: 1 }); await add('Rice (3 lb)'); assert.deepEqual(await list(), ['Rice (3 lb)']);
+  await call(sam, 'POST', '/api/recipes', { title: 'Quick soup', items: [['Beans', '1 can']], mins: 20 }); const r = (await call(ann, 'GET', '/api/recipes')).j.find(x => x.title === 'Quick soup'); assert.deepEqual([r.mins, r.items], [20, [['Beans', '1 can']]]); await call(sam, 'DELETE', '/api/recipes/' + r.id);
+});
 test('favorite meals', async () => {
   const add = b => call(sam, 'POST', '/api/recipes', { title: 'Tacos', items: [['Beef', '1 lb'], ['Salsa', '']], ...b }), list = async () => (await look(ann)).recipes; for (const bad of [{ title: '' }, { items: 'x' }, { items: [['']] }, { link: 'javascript:alert(1)' }]) assert.equal((await add(bad)).s, 400);
   await add({ link: 'https://x.test/a', notes: 'Cook it' }); assert.equal((await add({ title: 'tacos' })).s, 400); const id = (await list())[0].id, full = async () => (await call(ann, 'GET', '/api/recipes/' + id)).j; assert.deepEqual((await full()).items, [['Beef', '1 lb'], ['Salsa', '']]); assert.equal((await call(null, 'GET', '/api/recipes/' + id)).s, 401);
