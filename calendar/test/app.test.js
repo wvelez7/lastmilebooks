@@ -154,6 +154,12 @@ test('rules', async () => {
   const get = async () => (await look(ann)).rules, add = b => call(sam, 'POST', '/api/rules', b); assert.equal((await add({ title: ' ' })).s, 400); await add({ title: 'One' }); await add({ title: 'Two' }); let l = await get(); assert.deepEqual(l.map(r => r.title), ['One', 'Two']);
   await add({ id: l[0].id, title: 'First' }); await call(ann, 'DELETE', '/api/rules/' + l[1].id); assert.deepEqual((await get()).map(r => r.title), ['First']); assert.equal((await add({ id: l[1].id, title: 'x' })).s, 404);
 });
+test('photos keep their place and credit', async () => {
+  const jpg = Buffer.concat([Buffer.from([255, 216, 255, 224]), Buffer.alloc(100)]), q = o => '/api/photos?' + new URLSearchParams(o);
+  assert.equal((await call(sam, 'POST', q({ cap: 'Porto', link: 'javascript:1' }), jpg)).s, 400); await call(sam, 'POST', q({ cap: 'Porto, Portugal', by: 'A. Person, CC BY 4.0', link: 'https://x.test/p' }), jpg);
+  const p = (await look()).photos[0]; assert.deepEqual([p.cap, p.by, p.link], ['Porto, Portugal', 'A. Person, CC BY 4.0', 'https://x.test/p']); await call(sam, 'POST', '/api/photos/' + p.id, { cap: 'Gaia' }); assert.equal((await look()).photos[0].cap, 'Gaia');
+  assert.equal((await call(sam, 'POST', '/api/photos/none', { cap: 'x' })).s, 404); await call(sam, 'DELETE', '/api/photos/' + p.id);
+});
 test('photos are checked and private', async () => {
   assert.equal((await call(sam, 'POST', '/api/photos', Buffer.from('<script>'))).s, 400); assert.equal((await call(sam, 'POST', '/api/photos', Buffer.alloc(9e6, 255))).s, 413);
   const jpg = Buffer.concat([Buffer.from([255, 216, 255, 224]), Buffer.alloc(100)]); assert.equal((await call(sam, 'POST', '/api/photos', jpg)).s, 200); const p = (await look()).photos[0];
