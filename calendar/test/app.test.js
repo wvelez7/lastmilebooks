@@ -91,6 +91,11 @@ test('dinners and groceries', async () => {
   await call(ann, 'POST', '/api/groceries', { id: beef, title: 'Chicken' }); await call(ann, 'POST', '/api/got', { id: beef, got: 1 }); await call(sam, 'POST', '/api/groceries/clear', {}); assert.deepEqual(await list(), ['Salsa', 'Milk']); assert.equal((await call(sam, 'POST', '/api/got', { id: beef, got: 1 })).s, 404);
   await call(sam, 'POST', '/api/meals', { day: t, title: '' }); assert.deepEqual((await look()).meals, {});
 });
+test('favorite meals', async () => {
+  const add = b => call(sam, 'POST', '/api/recipes', { title: 'Tacos', items: [['Beef', '1 lb'], ['Salsa', '']], ...b }), list = async () => (await look(ann)).recipes; for (const bad of [{ title: '' }, { items: 'x' }, { items: [['']] }, { link: 'javascript:alert(1)' }]) assert.equal((await add(bad)).s, 400);
+  await add({ link: 'https://x.test/a', notes: 'Cook it' }); assert.equal((await add({ title: 'tacos' })).s, 400); const id = (await list())[0].id, full = async () => (await call(ann, 'GET', '/api/recipes/' + id)).j; assert.deepEqual((await full()).items, [['Beef', '1 lb'], ['Salsa', '']]); assert.equal((await call(null, 'GET', '/api/recipes/' + id)).s, 401);
+  await call(sam, 'POST', '/api/recipes', { add: [{ title: 'TACOS', items: [] }, { title: 'Soup', items: [], kind: 'Soups' }] }); assert.deepEqual((await list()).map(r => r.title), ['Soup', 'Tacos']); await add({ id, title: 'Fish tacos' }); assert.equal((await full()).title, 'Fish tacos'); await call(sam, 'DELETE', '/api/recipes/' + id); assert.equal((await call(ann, 'GET', '/api/recipes/' + id)).s, 404);
+});
 test('countdowns and the budget', async () => {
   const t = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), m = async x => (await call(ann, 'GET', R + '&month=' + x)).j;
   assert.equal((await call(sam, 'POST', '/api/countdowns', { title: 'x', day: '' })).s, 400); await call(sam, 'POST', '/api/countdowns', { title: 'Trip', day: t }); await call(sam, 'POST', '/api/countdowns', { title: 'Old', day: '2020-01-01' }); await call(sam, 'POST', '/api/countdowns', { title: 'Birthday', day: '1990-03-04', yearly: true });

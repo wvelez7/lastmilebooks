@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS habits(id TEXT PRIMARY KEY, title TEXT NOT NULL, who 
 CREATE TABLE IF NOT EXISTS kept(habit TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE, day TEXT NOT NULL, who INTEGER NOT NULL, PRIMARY KEY(habit, who, day));
 CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY, title TEXT NOT NULL, who INTEGER NOT NULL, target INTEGER NOT NULL, n INTEGER NOT NULL, unit TEXT NOT NULL, due TEXT NOT NULL, pos INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS meals(day TEXT PRIMARY KEY, title TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS recipes(id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, items TEXT NOT NULL, notes TEXT NOT NULL, link TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS groceries(id TEXT PRIMARY KEY, title TEXT NOT NULL, got INTEGER NOT NULL, pos INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS countdowns(id TEXT PRIMARY KEY, title TEXT NOT NULL, day TEXT NOT NULL, yearly INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS rules(id TEXT PRIMARY KEY, title TEXT NOT NULL, pos INTEGER NOT NULL);
@@ -168,7 +169,7 @@ async function state(q, me) {
     habits: habits(t), goals: all('SELECT id,title,who,target,n,unit,due FROM goals ORDER BY pos'),
     meals: Object.fromEntries(all('SELECT * FROM meals WHERE day>=? AND day<=?', addDays(t, -1), addDays(t, 14)).map(x => [x.day, x.title])), past: all('SELECT title FROM meals GROUP BY lower(title) ORDER BY max(day) DESC LIMIT 10').map(x => x.title), groceries: all('SELECT id,title,got FROM groceries ORDER BY pos'),
     money: [0, 1].map(k => ({ total: one('SELECT CASE WHEN min(cents)>0 THEN sum(cents) ELSE 0 END n FROM budgets WHERE book=?', k).n, spent: one('SELECT coalesce(sum(cents),0) n FROM spending WHERE book=? AND day>=? AND day<=?', k, t.slice(0, 8) + '01', t.slice(0, 8) + '31').n, sort: one("SELECT count(*) n FROM spending WHERE book=? AND cat IS NULL AND src<>'' AND day>=?", k, t.slice(0, 8) + '01').n })), // 0 is the household, 1 the business
-    recap: recap(t), rules: all('SELECT id,title FROM rules ORDER BY pos'),
+    recap: recap(t), recipes: all('SELECT id,title,kind FROM recipes ORDER BY title COLLATE NOCASE'), rules: all('SELECT id,title FROM rules ORDER BY pos'),
     countdowns: all('SELECT id,title,day,yearly FROM countdowns WHERE yearly=1 OR day>=?', t), ...(month ? { month, budgets: all('SELECT id,book,title,cents FROM budgets ORDER BY pos'), bills: all('SELECT id,book,title,cents,cat,day,who FROM bills ORDER BY day,title'), usual: usual(t), bank: { on: plaid.on, left: Math.max(0, 10 - (conf().linked || 0)), banks: all('SELECT id,name,who,seen,ready,err FROM banks ORDER BY at').map(b => ({ ...b, accts: all('SELECT id,name,mask,book FROM accts WHERE bank=? ORDER BY name', b.id) })) }, spending: all('SELECT id,book,cat,cents,note,day,who,src,store FROM spending WHERE day>=? AND day<=? ORDER BY day DESC,at DESC', month + '-01', month + '-31') } : {}),
     photos: all('SELECT id,cap FROM photos ORDER BY at,id').map(p => ({ id: p.id, cap: p.cap, src: '/photo/' + p.id })) };
 }
@@ -183,6 +184,15 @@ function spendIn(b) {
   const cat = b.cat || null, book = whole(b.book, 0, 1, 'Which budget'); need(isDate(b.day), 'That day is not valid.'); need(!cat || one('SELECT 1 FROM budgets WHERE id=? AND book=?', String(cat), book), 'That category is gone.', 404);
   return [book, cat, b.cents < 0 && b.id && one('SELECT cents FROM spending WHERE id=?', String(b.id))?.cents < 0 ? whole(b.cents, -1e9, -1, 'The amount') : whole(b.cents, 1, 1e9, 'The amount'), text(b.note ?? '', 120, 'The note', true), b.day, whole(b.who, 0, 2, 'Who')];
 }
+/* favorite meals. items is a list of [ingredient, amount], and a planned dinner with the same name opens its recipe */
+function recipeIn(b) {
+  need(Array.isArray(b.items) && b.items.length <= 60, 'That is too many ingredients.'); const items = b.items.map(x => { need(Array.isArray(x), 'Each ingredient is not valid.'); return [text(x[0], 80, 'Each ingredient'), text(x[1] ?? '', 60, 'Each amount', true)]; });
+  const link = text(b.link ?? '', 500, 'The link', true); need(!link || /^https?:\/\/[^\s]+$/i.test(link), 'The link should start with https://.'); return [text(b.title, 120, 'The meal'), text(b.kind ?? '', 40, 'The type', true), JSON.stringify(items), text(b.notes ?? '', 5000, 'The notes', true), link];
+}
+const sameMeal = (title, not = '') => all('SELECT title FROM recipes WHERE id<>?', not).some(x => x.title.toLowerCase() === title.toLowerCase());
+const RC = ['title', 'kind', 'items', 'notes', 'link'];
+const addRecipes = db.transaction(l => { need(Array.isArray(l) && l.length <= 200, 'That is too many at once.'); need(one('SELECT count(*) n FROM recipes').n + l.length <= 1000, 'There is no room for more meals.'); for (const b of l) { const v = recipeIn(b); if (!sameMeal(v[0])) upsert('recipes', RC, v); } });
+
 /* budget categories: one of each name in a budget */
 const sameCat = (book, title, not = '') => all('SELECT id,title FROM budgets WHERE book=? AND id<>?', book, not).some(x => x.title.trim().toLowerCase() === title.toLowerCase());
 const addCat = (book, title, cents) => run('INSERT INTO budgets(id,book,title,cents,pos) SELECT ?,?,?,?,coalesce(max(pos),0)+1 FROM budgets', id(), book, title, cents);
@@ -334,6 +344,7 @@ async function handle(req, res) {
   if (m === 'GET' && p === '/api/state') return send(res, await state(u.searchParams, s.user));
   if (m === 'GET' && p === '/api/live') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); res.write(`data: ${version}\n\n`); live.set(res, s.hash); res.on('close', () => live.delete(res)); return; }
   const part = p.split('/');
+  if (m === 'GET' && part[2] === 'recipes' && part[3]) { const x = one('SELECT * FROM recipes WHERE id=?', part[3]); need(x, 'That meal is gone.', 404); return send(res, { ...x, items: JSON.parse(x.items) }); }
   if (m === 'GET' && part[1] === 'photo' && part.length === 3) { const x = one('SELECT * FROM photos WHERE id=?', part[2]); need(x, 'Not found.', 404); const b = await fs.promises.readFile(path.join(PHOTOS, x.id)); res.writeHead(200, { 'Content-Type': x.type, 'Cache-Control': 'private, max-age=604800' }); return res.end(b); }
   if (m === 'POST' && p === '/api/photos') {
     const used = one('SELECT coalesce(sum(size),0) n FROM photos').n, b = await body(req, MAX_PHOTO), type = kind(b); need(type, 'That file is not a photo this can show.'); need(used + b.length <= MAX_TOTAL, 'Photo storage is full. Delete some first.', 413); const d = await fs.promises.statfs(DATA); need(d.bavail * d.bsize - b.length > SPARE, 'The disk is nearly full, so photos are paused.', 413);
@@ -351,6 +362,8 @@ async function handle(req, res) {
   else if (m === 'DELETE' && part[2] === 'goals' && part[3]) run('DELETE FROM goals WHERE id=?', part[3]);
   else if (m === 'POST' && p === '/api/step') { const b = await json(req); need(b.by === 1 || b.by === -1, 'That step is not valid.'); need(run('UPDATE goals SET n=max(0,min(target,n+?)) WHERE id=?', b.by, String(b.goal)).changes, 'That goal is gone.', 404); }
   else if (m === 'POST' && p === '/api/meals') saveMeal(await json(req));
+  else if (m === 'POST' && p === '/api/recipes') { const b = await json(req); if (b.add) addRecipes(b.add); else { const v = recipeIn(b); need(!sameMeal(v[0], String(b.id || '')), 'You already have a meal with that name.'); upsert('recipes', RC, v, b.id, 'That meal is gone.'); } }
+  else if (m === 'DELETE' && part[2] === 'recipes' && part[3]) run('DELETE FROM recipes WHERE id=?', part[3]);
   else if (m === 'POST' && p === '/api/groceries') { const b = await json(req); if (b.id) need(run('UPDATE groceries SET title=? WHERE id=?', text(b.title, 80, 'The item'), String(b.id)).changes, 'That item is gone.', 404); else db.transaction(addGroceries)(b.add); }
   else if (m === 'POST' && p === '/api/got') { const b = await json(req); need(run('UPDATE groceries SET got=? WHERE id=?', b.got ? 1 : 0, String(b.id)).changes, 'That item is gone.', 404); }
   else if (m === 'POST' && p === '/api/groceries/clear') run('DELETE FROM groceries WHERE got=1');

@@ -157,3 +157,9 @@ nav{overflow-y:auto;scrollbar-width:none}nav button{flex:none}@media(min-width:8
 /* tomorrow at a glance, and last week */
 .glance{background:var(--blush);border-radius:1.4rem;padding:1.1rem 1.3rem}.glance h2+*{margin-top:.5rem}.glance .gl{border-top:1px solid var(--line);padding-top:.8rem}.glance .gl b{margin-right:.5rem}
 .glance dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.55rem 1.4rem;margin:.7rem 0 0}.glance dt{color:var(--soft)}.glance dd{margin:0}.glance dd small{display:block;color:var(--soft);font-size:max(13px,.85rem)}
+
+/* favorite meals */
+#ml{max-height:52vh;overflow-y:auto}#ml .rl{display:flex;justify-content:space-between;gap:1rem;align-items:baseline}#ml .rl span{color:var(--soft);font-size:max(13px,.9rem);white-space:nowrap}.kinds button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.ing{display:grid;grid-template-columns:repeat(auto-fill,minmax(14rem,1fr));gap:0 1.2rem;margin:.3rem 0 .6rem}.ing small{color:var(--soft)}.notes{white-space:pre-wrap;overflow-wrap:anywhere}.lnk{display:inline-flex;align-items:center;min-height:44px;color:inherit;font-weight:600}.pickm{justify-self:start}
+dialog textarea{width:100%;font:inherit;color:inherit;background:transparent;border:2px solid var(--line);border-radius:.8rem;padding:.7rem .9rem;resize:vertical}
+.ing+.btn{justify-self:start}
