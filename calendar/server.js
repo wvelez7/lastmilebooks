@@ -149,6 +149,13 @@ function addGroceries(list) {
   for (const x of l) { const had = all('SELECT id,title FROM groceries').find(y => y.title.toLowerCase() === x.toLowerCase()); if (had) run('UPDATE groceries SET got=0 WHERE id=?', had.id); else run('INSERT INTO groceries SELECT ?,?,0,coalesce(max(pos),0)+1 FROM groceries', id(), x); }
 }
 const saveMeal = db.transaction(b => { need(isDate(b.day), 'That day is not valid.'); const t = text(b.title, 120, 'Dinner', true); if (t) run('INSERT INTO meals VALUES(?,?) ON CONFLICT(day) DO UPDATE SET title=excluded.title', b.day, t); else run('DELETE FROM meals WHERE day=?', b.day); addGroceries(b.buy ?? []); });
+// The last full week, Sunday to Saturday. Each row is one number per person.
+function recap(t) {
+  const from = addDays(t, -dayOf(t) - 7), to = addDays(from, 6), list = all('SELECT id,who,per FROM habits'), kept = (h, w) => one('SELECT count(*) n FROM kept WHERE habit=? AND who=? AND day>=? AND day<=?', h, w, from, to).n;
+  return { from, to, chores: [0, 1].map(w => one('SELECT count(*) n FROM done WHERE who=? AND day>=? AND day<=?', w, from, to).n),
+    habits: [0, 1].map(w => list.filter(h => h.who === w || h.who === 2).reduce((a, h) => [a[0] + Math.min(h.per, kept(h.id, w)), a[1] + h.per], [0, 0])),
+    spent: one('SELECT coalesce(sum(cents),0) n FROM spending WHERE book=0 AND day>=? AND day<=?', from, to).n, top: all('SELECT b.title,sum(s.cents) cents FROM spending s JOIN budgets b ON b.id=s.cat WHERE s.book=0 AND s.day>=? AND s.day<=? GROUP BY b.id HAVING sum(s.cents)>0 ORDER BY 2 DESC LIMIT 3', from, to) };
+}
 async function state(q, me) {
   const from = q.get('from'), to = q.get('to'); need(isDate(from) && isDate(to) && from <= to && span(from, to) < 100, 'Those dates are not valid.');
   const month = q.get('month') || ''; need(!month || isDate(month + '-01'), 'That month is not valid.');
@@ -161,7 +168,7 @@ async function state(q, me) {
     habits: habits(t), goals: all('SELECT id,title,who,target,n,unit,due FROM goals ORDER BY pos'),
     meals: Object.fromEntries(all('SELECT * FROM meals WHERE day>=? AND day<=?', addDays(t, -1), addDays(t, 14)).map(x => [x.day, x.title])), past: all('SELECT title FROM meals GROUP BY lower(title) ORDER BY max(day) DESC LIMIT 10').map(x => x.title), groceries: all('SELECT id,title,got FROM groceries ORDER BY pos'),
     money: [0, 1].map(k => ({ total: one('SELECT CASE WHEN min(cents)>0 THEN sum(cents) ELSE 0 END n FROM budgets WHERE book=?', k).n, spent: one('SELECT coalesce(sum(cents),0) n FROM spending WHERE book=? AND day>=? AND day<=?', k, t.slice(0, 8) + '01', t.slice(0, 8) + '31').n, sort: one("SELECT count(*) n FROM spending WHERE book=? AND cat IS NULL AND src<>'' AND day>=?", k, t.slice(0, 8) + '01').n })), // 0 is the household, 1 the business
-    rules: all('SELECT id,title FROM rules ORDER BY pos'),
+    recap: recap(t), rules: all('SELECT id,title FROM rules ORDER BY pos'),
     countdowns: all('SELECT id,title,day,yearly FROM countdowns WHERE yearly=1 OR day>=?', t), ...(month ? { month, budgets: all('SELECT id,book,title,cents FROM budgets ORDER BY pos'), bills: all('SELECT id,book,title,cents,cat,day,who FROM bills ORDER BY day,title'), usual: usual(t), bank: { on: plaid.on, left: Math.max(0, 10 - (conf().linked || 0)), banks: all('SELECT id,name,who,seen,ready,err FROM banks ORDER BY at').map(b => ({ ...b, accts: all('SELECT id,name,mask,book FROM accts WHERE bank=? ORDER BY name', b.id) })) }, spending: all('SELECT id,book,cat,cents,note,day,who,src,store FROM spending WHERE day>=? AND day<=? ORDER BY day DESC,at DESC', month + '-01', month + '-31') } : {}),
     photos: all('SELECT id,cap FROM photos ORDER BY at,id').map(p => ({ id: p.id, cap: p.cap, src: '/photo/' + p.id })) };
 }

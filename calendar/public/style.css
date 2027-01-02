@@ -153,3 +153,7 @@ nav{overflow-y:auto;scrollbar-width:none}nav button{flex:none}@media(min-width:8
 .head.sub{margin-top:1.8rem}.head.sub+.cat,.head.sub+p{margin-top:.5rem}.warn{background:var(--p2);color:#fff;border-radius:1rem;padding:1rem 1.2rem;margin-bottom:1.2rem;display:grid;gap:.7rem;justify-items:start}
 #bb>div:nth-child(2) .btn.q,.sorts .ideas button{background:var(--bg)}.bank h3{flex:1}.sorts .note{margin:.3rem 0 .7rem}.sorts{margin-bottom:1.8rem}.sort{border-top:1px solid var(--line);padding:.8rem 0}.sort>button{display:flex;gap:1rem;justify-content:space-between;width:100%;min-height:44px;align-items:center}.sort b{font-size:1.15rem;overflow-wrap:anywhere}.sort>button span{color:var(--soft);white-space:nowrap}
 .bank{border-top:1px solid var(--line);padding-top:.8rem}.acct{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.8rem;align-items:center;margin-top:.6rem}.acct select{width:auto}
+
+/* tomorrow at a glance, and last week */
+.glance{background:var(--blush);border-radius:1.4rem;padding:1.1rem 1.3rem}.glance h2+*{margin-top:.5rem}.glance .gl{border-top:1px solid var(--line);padding-top:.8rem}.glance .gl b{margin-right:.5rem}
+.glance dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.55rem 1.4rem;margin:.7rem 0 0}.glance dt{color:var(--soft)}.glance dd{margin:0}.glance dd small{display:block;color:var(--soft);font-size:max(13px,.85rem)}
