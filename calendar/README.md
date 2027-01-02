@@ -27,5 +27,6 @@ Bank access tokens are stored encrypted with a key made from `CALENDAR_SETUP_COD
 
 - Events marked private in Google show as "Busy".
 - Weather comes from Open-Meteo, which is free for personal use. Only the town's coordinates are sent.
+- The wall screen turns black at night, from 8:30 PM to 7 AM unless you change it under **Customize → Look and home screen**. The page can't switch the backlight off.
 - There is no "forgot password" link.
 - `npm run test:calendar` runs the tests against a stand-in for Google.

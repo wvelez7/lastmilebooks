@@ -96,6 +96,16 @@ test('favorite meals', async () => {
   await add({ link: 'https://x.test/a', notes: 'Cook it' }); assert.equal((await add({ title: 'tacos' })).s, 400); const id = (await list())[0].id, full = async () => (await call(ann, 'GET', '/api/recipes/' + id)).j; assert.deepEqual((await full()).items, [['Beef', '1 lb'], ['Salsa', '']]); assert.equal((await call(null, 'GET', '/api/recipes/' + id)).s, 401);
   await call(sam, 'POST', '/api/recipes', { add: [{ title: 'TACOS', items: [] }, { title: 'Soup', items: [], kind: 'Soups' }] }); assert.deepEqual((await list()).map(r => r.title), ['Soup', 'Tacos']); await add({ id, title: 'Fish tacos' }); assert.equal((await full()).title, 'Fish tacos'); await call(sam, 'DELETE', '/api/recipes/' + id); assert.equal((await call(ann, 'GET', '/api/recipes/' + id)).s, 404);
 });
+test('every button has something to do', () => {
+  const at = f => fs.readFileSync(new URL('../public/' + f, import.meta.url), 'utf8'), js = at('app.js'), i = js.indexOf('const act={'), acts = js.slice(i, js.indexOf("document.addEventListener('click'", i));
+  const used = new Set([...(js + at('app.html')).matchAll(/data-a="(\w+)"|nb\('a','(\w+)'/g)].map(m => m[1] || m[2])); assert.ok(used.size > 20);
+  assert.deepEqual([...used].filter(u => !new RegExp('[{,\\s]' + u + '\\s*[:(,]').test(acts)), []);
+});
+test('sleep hours', async () => {
+  const set = sleep => call(sam, 'POST', '/api/settings', { ...person, sleep }), now = async () => (await look()).sleep; assert.deepEqual(await now(), ['20:30', '07:00']);
+  for (const bad of ['x', ['20:30'], ['24:00', '07:00'], ['07:00', '07:00']]) assert.equal((await set(bad)).s, 400);
+  await set(['21:00', '06:30']); await set(undefined); assert.deepEqual(await now(), ['21:00', '06:30']); await set(null); assert.equal(await now(), null); await set(['20:30', '07:00']);
+});
 test('countdowns and the budget', async () => {
   const t = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), m = async x => (await call(ann, 'GET', R + '&month=' + x)).j;
   assert.equal((await call(sam, 'POST', '/api/countdowns', { title: 'x', day: '' })).s, 400); await call(sam, 'POST', '/api/countdowns', { title: 'Trip', day: t }); await call(sam, 'POST', '/api/countdowns', { title: 'Old', day: '2020-01-01' }); await call(sam, 'POST', '/api/countdowns', { title: 'Birthday', day: '1990-03-04', yearly: true });

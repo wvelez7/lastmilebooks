@@ -163,3 +163,5 @@ nav{overflow-y:auto;scrollbar-width:none}nav button{flex:none}@media(min-width:8
 .ing{display:grid;grid-template-columns:repeat(auto-fill,minmax(14rem,1fr));gap:0 1.2rem;margin:.3rem 0 .6rem}.ing small{color:var(--soft)}.notes{white-space:pre-wrap;overflow-wrap:anywhere}.lnk{display:inline-flex;align-items:center;min-height:44px;color:inherit;font-weight:600}.pickm{justify-self:start}
 dialog textarea{width:100%;font:inherit;color:inherit;background:transparent;border:2px solid var(--line);border-radius:.8rem;padding:.7rem .9rem;resize:vertical}
 .ing+.btn{justify-self:start}
+/* asleep */
+#night{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border-radius:0;background:#000;outline:0;cursor:none;touch-action:none}#night::backdrop{background:#000}#night.up,#night.up::backdrop{background:transparent}
