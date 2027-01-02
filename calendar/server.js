@@ -176,6 +176,20 @@ function spendIn(b) {
   const cat = b.cat || null, book = whole(b.book, 0, 1, 'Which budget'); need(isDate(b.day), 'That day is not valid.'); need(!cat || one('SELECT 1 FROM budgets WHERE id=? AND book=?', String(cat), book), 'That category is gone.', 404);
   return [book, cat, b.cents < 0 && b.id && one('SELECT cents FROM spending WHERE id=?', String(b.id))?.cents < 0 ? whole(b.cents, -1e9, -1, 'The amount') : whole(b.cents, 1, 1e9, 'The amount'), text(b.note ?? '', 120, 'The note', true), b.day, whole(b.who, 0, 2, 'Who')];
 }
+/* budget categories: one of each name in a budget */
+const sameCat = (book, title, not = '') => all('SELECT id,title FROM budgets WHERE book=? AND id<>?', book, not).some(x => x.title.trim().toLowerCase() === title.toLowerCase());
+const addCat = (book, title, cents) => run('INSERT INTO budgets(id,book,title,cents,pos) SELECT ?,?,?,?,coalesce(max(pos),0)+1 FROM budgets', id(), book, title, cents);
+const starters = db.transaction(() => { for (const t of ['Groceries', 'Eating out', 'Gas', 'Rent or mortgage', 'Utilities', 'Shopping', 'Fun']) if (!sameCat(0, t)) addCat(0, t, 0); });
+// Repeats made before that was checked: the first one keeps everything the others had, and the highest monthly limit.
+db.transaction(() => {
+  const first = new Map();
+  for (const b of all('SELECT * FROM budgets ORDER BY pos,rowid')) {
+    const k = b.book + b.title.trim().toLowerCase(), keep = first.get(k); if (!keep) { first.set(k, b.id); continue; }
+    for (const t of ['spending', 'bills', 'stores']) run(`UPDATE ${t} SET cat=? WHERE cat=?`, keep, b.id);
+    run('UPDATE budgets SET cents=max(cents,?) WHERE id=?', b.cents, keep); run('DELETE FROM budgets WHERE id=?', b.id);
+  }
+})();
+
 /* spending that adds itself: linked banks, bank downloads, and monthly bills */
 const NEAR = 5; // the same purchase can have days a little apart in different places
 const sortOut = (book, store, kind) => store ? one('SELECT cat FROM stores WHERE book=? AND k=?', book, shopKey(store))?.cat || guessCat(store, all('SELECT id,title FROM budgets WHERE book=? ORDER BY pos', book), kind) : null;
@@ -336,7 +350,8 @@ async function handle(req, res) {
   else if (m === 'DELETE' && part[2] === 'groceries' && part[3]) run('DELETE FROM groceries WHERE id=?', part[3]);
   else if (m === 'POST' && p === '/api/countdowns') { const b = await json(req); need(isDate(b.day), 'That day is not valid.'); upsert('countdowns', ['title', 'day', 'yearly'], [text(b.title, 80, 'The name'), b.day, b.yearly ? 1 : 0], b.id, 'That countdown is gone.'); }
   else if (m === 'POST' && p === '/api/rules') { const b = await json(req), v = [text(b.title, 140, 'The rule')]; if (b.id) upsert('rules', ['title'], v, b.id, 'That rule is gone.'); else upsert('rules', ['title', 'pos'], [...v, one('SELECT coalesce(max(pos),0)+1 n FROM rules').n]); }
-  else if (m === 'POST' && p === '/api/budgets') { const b = await json(req), v = [text(b.title, 60, 'The category'), whole(b.cents, 0, 1e9, 'The amount')]; if (b.id) upsert('budgets', ['title', 'cents'], v, b.id, 'That category is gone.'); else upsert('budgets', ['title', 'cents', 'book', 'pos'], [...v, whole(b.book, 0, 1, 'Which budget'), one('SELECT coalesce(max(pos),0)+1 n FROM budgets').n]); }
+  else if (m === 'POST' && p === '/api/budgets') { const b = await json(req), v = [text(b.title, 60, 'The category'), whole(b.cents, 0, 1e9, 'The amount')]; const was = b.id && one('SELECT book FROM budgets WHERE id=?', String(b.id)); need(!b.id || was, 'That category is gone.', 404); const book = was ? was.book : whole(b.book, 0, 1, 'Which budget'); need(!sameCat(book, v[0], String(b.id || '')), 'You already have a category with that name.'); if (was) upsert('budgets', ['title', 'cents'], v, b.id, 'That category is gone.'); else addCat(book, ...v); }
+  else if (m === 'POST' && p === '/api/starters') starters();
   else if (m === 'POST' && p === '/api/bills') { const b = await json(req), v = billIn(b), cols = ['book', 'title', 'cents', 'cat', 'day', 'who']; if (b.id) upsert('bills', cols, v, b.id, 'That bill is gone.'); else { const x = b.from ? one('SELECT store,day FROM spending WHERE id=?', String(b.from)) : null; upsert('bills', [...cols, 'store', 'last'], [...v, x?.store || '', x ? x.day.slice(0, 7) : '']); } }
   else if (m === 'POST' && p === '/api/sort') { const b = await json(req), x = one('SELECT * FROM spending WHERE id=?', String(b.id)); need(x, 'That entry is gone.', 404); need(one('SELECT 1 FROM budgets WHERE id=? AND book=?', String(b.cat), x.book), 'That category is gone.', 404); db.transaction(() => { run('UPDATE spending SET cat=? WHERE id=?', b.cat, x.id); learn(x.book, x.store, b.cat); })(); }
   else if (m === 'POST' && p === '/api/link') {
