@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import Database from 'better-sqlite3';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cal-')), { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
 const g = { plaid: { calls: [] }, calls: [], events: {
   one: { id: 'one', summary: 'Dentist', start: { dateTime: '2027-01-05T14:00:00-08:00' }, end: { dateTime: '2027-01-05T15:00:00-08:00' } },
@@ -158,6 +159,12 @@ test('Google calendars', async () => {
   await call(sam, 'POST', '/api/events', { ...E, who: 0, title: 'Yoga', date: '2027-01-12', start: '18:00', end: '19:00', old: old(by('s_1'), 'all') }); assert.equal(last().e, 's'); assert.equal(last().b.start.dateTime, '2026-06-02T18:00:00'); assert.equal(last().b.recurrence, undefined);
   assert.equal((await call(sam, 'POST', '/api/events', { ...E, who: 0, date: '2027-01-13', old: old(by('s_1'), 'all') })).s, 400); await call(sam, 'POST', '/api/events', { ...E, who: 0, date: '2027-01-13', old: old(by('s_1'), 'one') }); assert.equal(last().e, 's_1');
   await call(sam, 'POST', '/api/events/delete', old(by('s_1'), 'one')); assert.deepEqual([last().m, last().e], ['DELETE', 's_1']); assert.equal((await call(sam, 'POST', '/api/events', { ...E, who: 0, old: old(by('gift'), 'one') })).s, 403);
+});
+test('common categories are added once, and old repeats are merged', async () => {
+  const m = LA().slice(0, 7), names = async () => (await book(m)).budgets.filter(b => b.book === 0).map(b => b.title); await Promise.all([1, 2, 3].map(() => call(sam, 'POST', '/api/starters', {}))); let l = await names(); assert.equal(l.length, 7); assert.equal(new Set(l).size, 7);
+  assert.equal((await call(sam, 'POST', '/api/budgets', { book: 0, title: 'groceries ', cents: 5 })).s, 400); const s = await book(m), gas = s.budgets.find(b => b.title === 'Gas'); assert.equal((await call(sam, 'POST', '/api/budgets', { id: gas.id, title: 'Fun', cents: 5 })).s, 400); assert.equal((await call(sam, 'POST', '/api/budgets', { id: gas.id, title: 'Gas', cents: 5 })).s, 200);
+  kid.kill(); await new Promise(r => kid.on('exit', r)); const db = new Database(path.join(dir, 'calendar.db')), n = db.prepare('SELECT count(*) n FROM spending').get().n; db.exec("INSERT INTO budgets VALUES('dup',0,'gas',900,99); INSERT INTO stores VALUES(0,'pump town','dup'); INSERT INTO bills VALUES('bb',0,'b',1,'dup',31,2,'','9999-12'); INSERT INTO spending(id,book,cat,cents,note,day,who,at) VALUES('sp',0,'dup',4321,'x','2026-01-01',0,1)"); db.close(); await boot();
+  const after = new Database(path.join(dir, 'calendar.db'), { readonly: true }), g1 = q => after.prepare(q).get(); assert.equal((await names()).length, 7); assert.deepEqual([g1('SELECT count(*) n FROM spending').n, g1("SELECT cat FROM spending WHERE id='sp'").cat, g1("SELECT cat FROM stores WHERE k='pump town'").cat, g1("SELECT cat FROM bills WHERE id='bb'").cat, g1(`SELECT cents FROM budgets WHERE id='${gas.id}'`).cents], [n + 1, gas.id, gas.id, gas.id, 900]); after.close();
 });
 test('data and sign-ins survive a restart', async () => { kid.kill(); await new Promise(r => kid.on('exit', r)); await boot(); const s = await look(); assert.equal(s.names[1], 'Ann'); assert.equal(s.chores.length, 1); assert.deepEqual([s.habits.length, s.goals[0].n], [1, 4]); });
 test('names, passwords, signing out and guessing', async () => {
