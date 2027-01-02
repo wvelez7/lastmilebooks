@@ -160,6 +160,11 @@ test('Google calendars', async () => {
   assert.equal((await call(sam, 'POST', '/api/events', { ...E, who: 0, date: '2027-01-13', old: old(by('s_1'), 'all') })).s, 400); await call(sam, 'POST', '/api/events', { ...E, who: 0, date: '2027-01-13', old: old(by('s_1'), 'one') }); assert.equal(last().e, 's_1');
   await call(sam, 'POST', '/api/events/delete', old(by('s_1'), 'one')); assert.deepEqual([last().m, last().e], ['DELETE', 's_1']); assert.equal((await call(sam, 'POST', '/api/events', { ...E, who: 0, old: old(by('gift'), 'one') })).s, 403);
 });
+test('the recap covers the last full week', async () => {
+  const t = LA(), sun = new Date(t + 'T12:00:00Z').getUTCDay(), day = n => new Date(Date.parse(t + 'T12:00:00Z') + (n - sun) * 864e5).toISOString().slice(0, 10), was = (await look()).recap, s = await book(day(-1).slice(0, 7)), chore = s.chores[0].id, cat = s.budgets.find(b => b.book === 0);
+  assert.deepEqual([was.from, was.to], [day(-7), day(-1)]); for (const n of [-8, -7, -1, 0]) { await call(sam, 'POST', '/api/done', { chore, day: day(n), who: 1 }); await call(sam, 'POST', '/api/spending', { book: 0, cents: 1e6, cat: cat.id, note: 'recap', day: day(n), who: 0 }); }
+  const r = (await look()).recap; assert.equal(r.spent - was.spent, 2e6); assert.equal(r.top[0].title, cat.title); assert.equal(r.chores[1], 2); assert.ok(r.habits.every(([k, n]) => k <= n));
+});
 test('common categories are added once, and old repeats are merged', async () => {
   const m = LA().slice(0, 7), names = async () => (await book(m)).budgets.filter(b => b.book === 0).map(b => b.title); await Promise.all([1, 2, 3].map(() => call(sam, 'POST', '/api/starters', {}))); let l = await names(); assert.equal(l.length, 7); assert.equal(new Set(l).size, 7);
   assert.equal((await call(sam, 'POST', '/api/budgets', { book: 0, title: 'groceries ', cents: 5 })).s, 400); const s = await book(m), gas = s.budgets.find(b => b.title === 'Gas'); assert.equal((await call(sam, 'POST', '/api/budgets', { id: gas.id, title: 'Fun', cents: 5 })).s, 400); assert.equal((await call(sam, 'POST', '/api/budgets', { id: gas.id, title: 'Gas', cents: 5 })).s, 200);
