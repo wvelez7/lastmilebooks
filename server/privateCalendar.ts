@@ -9,7 +9,7 @@ import path from "node:path";
  *
  * It stays off until CALENDAR_HOST is set (e.g. home.example.com). It runs as a
  * separate process so a crash or memory leak there can't stop the site, gets
- * none of the site's keys except the Google service account, and answers only
+ * none of the site's keys except the Google service account and Plaid's, and answers only
  * on its own address, so neither side's pages can read the other's.
  */
 const HOST = (process.env.CALENDAR_HOST || "").trim().toLowerCase();
@@ -29,6 +29,8 @@ function start() {
       DATA_DIR: path.join(data, "calendar"),
       SETUP_CODE: process.env.CALENDAR_SETUP_CODE,
       GOOGLE_KEY: process.env.GOOGLE_SERVICE_ACCOUNT_JSON,
+      PLAID_CLIENT_ID: process.env.PLAID_CLIENT_ID,
+      PLAID_SECRET: process.env.PLAID_SECRET,
     },
   });
   child.on("error", (e) => console.error("[calendar]", e.message));
