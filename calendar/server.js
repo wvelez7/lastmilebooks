@@ -45,7 +45,7 @@ if (!db.pragma('table_info(chores)').some(c => c.name === 'per')) db.exec('ALTER
 for (const c of ['src', 'store', 'ref', 'acct']) if (!db.pragma('table_info(spending)').some(x => x.name === c)) db.exec(`ALTER TABLE spending ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
 const all = (q, ...a) => db.prepare(q).all(...a), one = (q, ...a) => db.prepare(q).get(...a), run = (q, ...a) => db.prepare(q).run(...a);
 const id = () => crypto.randomBytes(9).toString('base64url'), sha = s => crypto.createHash('sha256').update(s).digest('hex');
-const DEFAULTS = { names: ['', ''], cols: [0, 1, 2], look: 'auto', idle: 5, photo: true, wx: true, place: null, tz: 'America/Los_Angeles', cals: [] };
+const DEFAULTS = { names: ['', ''], cols: [0, 1, 2], look: 'auto', idle: 5, sleep: ['20:30', '07:00'], photo: true, wx: true, place: null, tz: 'America/Los_Angeles', cals: [] };
 const conf = () => { const r = one("SELECT v FROM settings WHERE k='main'"); return { ...DEFAULTS, ...(r ? JSON.parse(r.v) : {}) }; };
 const setConf = c => run("INSERT INTO settings VALUES('main',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", JSON.stringify(c));
 
@@ -299,7 +299,9 @@ async function saveSettings(b) {
   const c = conf(), n = { ...c };
   need(Array.isArray(b.names) && b.names.length === 2, 'Names are missing.'); n.names = b.names.map(x => text(x, 20, 'Each name')); need(n.names[0].toLowerCase() !== n.names[1].toLowerCase(), 'The two names must be different.');
   need(Array.isArray(b.cols) && b.cols.length === 3, 'Colors are missing.'); n.cols = b.cols.map(x => whole(x, 0, 5, 'Color'));
-  need(['auto', 'day', 'evening'].includes(b.look), 'Look is not valid.'); n.look = b.look; n.idle = whole(b.idle, 0, 120, 'Photo delay'); n.photo = !!b.photo; n.wx = !!b.wx;
+  need(['auto', 'day', 'evening'].includes(b.look), 'Look is not valid.'); n.look = b.look; n.idle = whole(b.idle, 0, 120, 'Photo delay');
+  if (b.sleep !== undefined) { const s = b.sleep; need(s === null || Array.isArray(s) && s.length === 2 && s.every(x => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)), 'The sleep times are not valid.'); need(!s || s[0] !== s[1], 'Sleep and wake times must be different.'); n.sleep = s; }
+  n.photo = !!b.photo; n.wx = !!b.wx;
   const p = b.place; need(p === null || p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180, 'The town is not valid.'); n.place = p && { name: text(p.name, 120, 'The town'), lat: p.lat, lon: p.lon };
   need(Array.isArray(b.cals) && b.cals.length <= 10, 'Too many calendars.'); n.cals = b.cals.map(x => ({ id: text(x.id, 200, 'Each calendar address'), who: whole(x.who, 0, 2, 'Who') }));
   need(new Set(n.cals.map(x => x.id)).size === n.cals.length, 'The same calendar is listed twice.');
