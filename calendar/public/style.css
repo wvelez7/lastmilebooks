@@ -148,3 +148,8 @@ nav{overflow-y:auto;scrollbar-width:none}nav button{flex:none}@media(min-width:8
 /* rules */
 .rule{display:block;width:100%;margin-top:.7rem;padding:1.1rem 1.3rem;min-height:4.6rem;border-radius:1.2rem;background:var(--p2);color:#fff;font:600 1.55rem/1.2 Gabarito,sans-serif;text-wrap:balance;overflow-wrap:anywhere}#rule .empty{margin-top:.5rem}
 .rl{display:block;width:100%;min-height:52px;padding:.6rem 0;border-top:1px solid var(--line);font-weight:600;font-size:1.1rem;overflow-wrap:anywhere}
+
+/* banks and bills */
+.head.sub{margin-top:1.8rem}.head.sub+.cat,.head.sub+p{margin-top:.5rem}.warn{background:var(--p2);color:#fff;border-radius:1rem;padding:1rem 1.2rem;margin-bottom:1.2rem;display:grid;gap:.7rem;justify-items:start}
+#bb>div:nth-child(2) .btn.q,.sorts .ideas button{background:var(--bg)}.bank h3{flex:1}.sorts .note{margin:.3rem 0 .7rem}.sorts{margin-bottom:1.8rem}.sort{border-top:1px solid var(--line);padding:.8rem 0}.sort>button{display:flex;gap:1rem;justify-content:space-between;width:100%;min-height:44px;align-items:center}.sort b{font-size:1.15rem;overflow-wrap:anywhere}.sort>button span{color:var(--soft);white-space:nowrap}
+.bank{border-top:1px solid var(--line);padding-top:.8rem}.acct{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.8rem;align-items:center;margin-top:.6rem}.acct select{width:auto}
