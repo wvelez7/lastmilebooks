@@ -60,6 +60,11 @@ test('a change reaches the other person live', async () => {
   await call(sam, 'POST', '/api/chores', { title: 'Dishes', who: 2, days: [1, 5] }); const next = new TextDecoder().decode((await rd.read()).value); assert.notEqual(first, next); a.abort();
   const c = (await look(ann)).chores[0], day = new Date().toISOString().slice(0, 10); await call(ann, 'POST', '/api/done', { chore: c.id, day, who: 1 }); assert.equal((await look()).chores[0].done[day], 1); await call(sam, 'POST', '/api/done', { chore: c.id, day, who: null }); assert.deepEqual((await look()).chores[0].done, {});
 });
+test('a chore can be due on any day of the week', async () => {
+  const get = async () => (await look()).chores.find(c => c.title === 'Mop'); assert.equal((await call(sam, 'POST', '/api/chores', { title: 'Mop', who: 2, days: [], per: 0 })).s, 400); assert.equal((await call(sam, 'POST', '/api/chores', { title: 'Mop', who: 2, per: 7 })).s, 400);
+  await call(sam, 'POST', '/api/chores', { title: 'Mop', who: 2, days: [3], per: 1 }); let c = await get(); assert.deepEqual([c.per, c.days], [1, []]);
+  await call(sam, 'POST', '/api/chores', { id: c.id, title: 'Mop', who: 2, days: [3], per: 0 }); c = await get(); assert.deepEqual([c.per, c.days], [0, [3]]); await call(sam, 'DELETE', '/api/chores/' + c.id);
+});
 test('habits: ticks for each person, and runs', async () => {
   const t = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), ago = n => { const d = new Date(t + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); }, get = async x => (await look()).habits.find(h => h.title === x);
   assert.equal((await call(sam, 'POST', '/api/habits', { title: 'Read', who: 2, per: 8 })).s, 400); await call(sam, 'POST', '/api/habits', { title: 'Read', who: 2, per: 7 }); await call(sam, 'POST', '/api/habits', { title: 'Run', who: 0, per: 2 });

@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS countdowns(id TEXT PRIMARY KEY, title TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS budgets(id TEXT PRIMARY KEY, book INTEGER NOT NULL, title TEXT NOT NULL, cents INTEGER NOT NULL, pos INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS spending(id TEXT PRIMARY KEY, book INTEGER NOT NULL, cat TEXT REFERENCES budgets(id) ON DELETE SET NULL, cents INTEGER NOT NULL, note TEXT NOT NULL, day TEXT NOT NULL, who INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY, cap TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL);`);
+// per is how many times a week a chore is due on whichever days suit, or 0 when it has set days.
+if (!db.pragma('table_info(chores)').some(c => c.name === 'per')) db.exec('ALTER TABLE chores ADD COLUMN per INTEGER NOT NULL DEFAULT 0');
 const all = (q, ...a) => db.prepare(q).all(...a), one = (q, ...a) => db.prepare(q).get(...a), run = (q, ...a) => db.prepare(q).run(...a);
 const id = () => crypto.randomBytes(9).toString('base64url'), sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const DEFAULTS = { names: ['', ''], cols: [0, 1, 2], look: 'auto', idle: 5, photo: true, wx: true, place: null, tz: 'America/Los_Angeles', cals: [] };
@@ -143,14 +145,17 @@ async function state(q, me) {
   const since = addDays(new Date().toISOString().slice(0, 10), -40), ticks = {};
   for (const d of all('SELECT * FROM done WHERE day>=?', since)) (ticks[d.chore] ||= {})[d.day] = d.who;
   return { ...c, version, me, google: google.email(), cals: g.cals, events: [...localEvents(from, to), ...g.events],
-    chores: all('SELECT * FROM chores ORDER BY pos').map(x => ({ id: x.id, title: x.title, who: x.who, days: JSON.parse(x.days), done: ticks[x.id] || {} })),
+    chores: all('SELECT * FROM chores ORDER BY pos').map(x => ({ id: x.id, title: x.title, who: x.who, days: JSON.parse(x.days), per: x.per, done: ticks[x.id] || {} })),
     habits: habits(t), goals: all('SELECT id,title,who,target,n,unit,due FROM goals ORDER BY pos'),
     meals: Object.fromEntries(all('SELECT * FROM meals WHERE day>=? AND day<=?', addDays(t, -1), addDays(t, 14)).map(x => [x.day, x.title])), past: all('SELECT title FROM meals GROUP BY lower(title) ORDER BY max(day) DESC LIMIT 10').map(x => x.title), groceries: all('SELECT id,title,got FROM groceries ORDER BY pos'),
     money: [0, 1].map(k => ({ total: one('SELECT coalesce(sum(cents),0) n FROM budgets WHERE book=?', k).n, spent: one('SELECT coalesce(sum(cents),0) n FROM spending WHERE book=? AND day>=? AND day<=?', k, t.slice(0, 8) + '01', t.slice(0, 8) + '31').n })), // 0 is the household, 1 the business
     countdowns: all('SELECT id,title,day,yearly FROM countdowns WHERE yearly=1 OR day>=?', t), ...(month ? { month, budgets: all('SELECT id,book,title,cents FROM budgets ORDER BY pos'), spending: all('SELECT id,book,cat,cents,note,day,who FROM spending WHERE day>=? AND day<=? ORDER BY day DESC,at DESC', month + '-01', month + '-31') } : {}),
     photos: all('SELECT id,cap FROM photos ORDER BY at,id').map(p => ({ id: p.id, cap: p.cap, src: '/photo/' + p.id })) };
 }
-const choreIn = b => { need(Array.isArray(b.days) && b.days.length && b.days.every(d => Number.isInteger(d) && d >= 0 && d < 7), 'Pick at least one day.'); return [text(b.title, 120, 'The chore'), whole(b.who, 0, 2, 'Who'), JSON.stringify([...new Set(b.days)].sort())]; };
+const choreIn = b => {
+  const per = whole(b.per ?? 0, 0, 6, 'How often'), days = per ? [] : b.days; need(per || Array.isArray(days) && days.length && days.every(d => Number.isInteger(d) && d >= 0 && d < 7), 'Pick at least one day.');
+  return [text(b.title, 120, 'The chore'), whole(b.who, 0, 2, 'Who'), JSON.stringify([...new Set(days)].sort()), per];
+};
 const habitIn = b => [text(b.title, 120, 'The habit'), whole(b.who, 0, 2, 'Who'), whole(b.per, 1, 7, 'How often')];
 const goalIn = b => { const target = whole(b.target, 1, 1e7, 'The target'); need(b.due === '' || isDate(b.due), 'The date is not valid.'); return [text(b.title, 120, 'The goal'), whole(b.who, 0, 2, 'Who'), target, whole(b.n, 0, target, 'The amount done so far'), text(b.unit ?? '', 20, 'The unit', true), b.due]; };
 const upsert = (t, cols, v, i, gone) => { if (i) need(run(`UPDATE ${t} SET ${cols.map(c => c + '=?').join(',')} WHERE id=?`, ...v, String(i)).changes, gone, 404); else run(`INSERT INTO ${t}(id,${cols.join(',')}) VALUES(?${',?'.repeat(cols.length)})`, id(), ...v); };
@@ -214,7 +219,7 @@ async function handle(req, res) {
   } else if (m === 'DELETE' && part[2] === 'photos' && part[3]) { const x = one('SELECT id FROM photos WHERE id=?', part[3]); need(x, 'That photo is already gone.', 404); run('DELETE FROM photos WHERE id=?', x.id); await fs.promises.rm(path.join(PHOTOS, x.id), { force: true }); }
   else if (m === 'POST' && p === '/api/events') await saveEvent(await json(req), conf());
   else if (m === 'POST' && p === '/api/events/delete') await dropEvent(await json(req), conf());
-  else if (m === 'POST' && p === '/api/chores') { const b = await json(req), v = choreIn(b); if (b.id) need(run('UPDATE chores SET title=?,who=?,days=? WHERE id=?', ...v, String(b.id)).changes, 'That chore is gone.', 404); else run('INSERT INTO chores SELECT ?,?,?,?,coalesce(max(pos),0)+1 FROM chores', id(), ...v); }
+  else if (m === 'POST' && p === '/api/chores') { const b = await json(req), v = choreIn(b); if (b.id) need(run('UPDATE chores SET title=?,who=?,days=?,per=? WHERE id=?', ...v, String(b.id)).changes, 'That chore is gone.', 404); else run('INSERT INTO chores(id,title,who,days,per,pos) SELECT ?,?,?,?,?,coalesce(max(pos),0)+1 FROM chores', id(), ...v); }
   else if (m === 'DELETE' && part[2] === 'chores' && part[3]) run('DELETE FROM chores WHERE id=?', part[3]);
   else if (m === 'POST' && p === '/api/done') { const b = await json(req); need(isDate(b.day), 'That day is not valid.'); need(one('SELECT 1 FROM chores WHERE id=?', String(b.chore)), 'That chore is gone.', 404); if (b.who === null) run('DELETE FROM done WHERE chore=? AND day=?', String(b.chore), b.day); else run('INSERT INTO done VALUES(?,?,?) ON CONFLICT(chore,day) DO UPDATE SET who=excluded.who', String(b.chore), b.day, whole(b.who, 0, 1, 'Who')); }
   else if (m === 'POST' && p === '/api/habits') { const b = await json(req), v = habitIn(b); if (b.id) need(run('UPDATE habits SET title=?,who=?,per=? WHERE id=?', ...v, String(b.id)).changes, 'That habit is gone.', 404); else run('INSERT INTO habits SELECT ?,?,?,?,coalesce(max(pos),0)+1 FROM habits', id(), ...v); }
