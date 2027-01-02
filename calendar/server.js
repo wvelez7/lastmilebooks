@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY, cap TEXT NOT NULL, type T
 // per is how many times a week a chore is due on whichever days suit, or 0 when it has set days.
 if (!db.pragma('table_info(chores)').some(c => c.name === 'per')) db.exec('ALTER TABLE chores ADD COLUMN per INTEGER NOT NULL DEFAULT 0');
 // src is where an entry came from: '' typed in, bank (Plaid), file or bill. store is the name the bank gave, ref is the bank's record of it (p: from Plaid, f: from a download), and acct is the linked account.
+for (const c of ['by', 'link']) if (!db.pragma('table_info(photos)').some(x => x.name === c)) db.exec(`ALTER TABLE photos ADD COLUMN "${c}" TEXT NOT NULL DEFAULT ''`);
 for (const c of ['src', 'store', 'ref', 'acct']) if (!db.pragma('table_info(spending)').some(x => x.name === c)) db.exec(`ALTER TABLE spending ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
 const all = (q, ...a) => db.prepare(q).all(...a), one = (q, ...a) => db.prepare(q).get(...a), run = (q, ...a) => db.prepare(q).run(...a);
 const id = () => crypto.randomBytes(9).toString('base64url'), sha = s => crypto.createHash('sha256').update(s).digest('hex');
@@ -171,7 +172,7 @@ async function state(q, me) {
     money: [0, 1].map(k => ({ total: one('SELECT CASE WHEN min(cents)>0 THEN sum(cents) ELSE 0 END n FROM budgets WHERE book=?', k).n, spent: one('SELECT coalesce(sum(cents),0) n FROM spending WHERE book=? AND day>=? AND day<=?', k, t.slice(0, 8) + '01', t.slice(0, 8) + '31').n, sort: one("SELECT count(*) n FROM spending WHERE book=? AND cat IS NULL AND src<>'' AND day>=?", k, t.slice(0, 8) + '01').n })), // 0 is the household, 1 the business
     recap: recap(t), recipes: all('SELECT id,title,kind FROM recipes ORDER BY title COLLATE NOCASE'), rules: all('SELECT id,title FROM rules ORDER BY pos'),
     countdowns: all('SELECT id,title,day,yearly FROM countdowns WHERE yearly=1 OR day>=?', t), ...(month ? { month, budgets: all('SELECT id,book,title,cents FROM budgets ORDER BY pos'), bills: all('SELECT id,book,title,cents,cat,day,who FROM bills ORDER BY day,title'), usual: usual(t), bank: { on: plaid.on, left: Math.max(0, 10 - (conf().linked || 0)), banks: all('SELECT id,name,who,seen,ready,err FROM banks ORDER BY at').map(b => ({ ...b, accts: all('SELECT id,name,mask,book FROM accts WHERE bank=? ORDER BY name', b.id) })) }, spending: all('SELECT id,book,cat,cents,note,day,who,src,store FROM spending WHERE day>=? AND day<=? ORDER BY day DESC,at DESC', month + '-01', month + '-31') } : {}),
-    photos: all('SELECT id,cap FROM photos ORDER BY at,id').map(p => ({ id: p.id, cap: p.cap, src: '/photo/' + p.id })) };
+    photos: all('SELECT id,cap,"by",link FROM photos ORDER BY at,id').map(p => ({ id: p.id, cap: p.cap, by: p.by, link: p.link, src: '/photo/' + p.id })) };
 }
 const choreIn = b => {
   const per = whole(b.per ?? 0, 0, 6, 'How often'), days = per ? [] : b.days; need(per || Array.isArray(days) && days.length && days.every(d => Number.isInteger(d) && d >= 0 && d < 7), 'Pick at least one day.');
@@ -349,9 +350,11 @@ async function handle(req, res) {
   if (m === 'GET' && part[2] === 'recipes' && part[3]) { const x = one('SELECT * FROM recipes WHERE id=?', part[3]); need(x, 'That meal is gone.', 404); return send(res, { ...x, items: JSON.parse(x.items) }); }
   if (m === 'GET' && part[1] === 'photo' && part.length === 3) { const x = one('SELECT * FROM photos WHERE id=?', part[2]); need(x, 'Not found.', 404); const b = await fs.promises.readFile(path.join(PHOTOS, x.id)); res.writeHead(200, { 'Content-Type': x.type, 'Cache-Control': 'private, max-age=604800' }); return res.end(b); }
   if (m === 'POST' && p === '/api/photos') {
+    const q = k => u.searchParams.get(k) || '', cap = text(q('cap'), 80, 'The name', true) || 'Photo', by = text(q('by'), 160, 'The credit', true), link = text(q('link'), 500, 'The link', true); need(!link || /^https:\/\/[^\s]+$/.test(link), 'The link should start with https://.');
     const used = one('SELECT coalesce(sum(size),0) n FROM photos').n, b = await body(req, MAX_PHOTO), type = kind(b); need(type, 'That file is not a photo this can show.'); need(used + b.length <= MAX_TOTAL, 'Photo storage is full. Delete some first.', 413); const d = await fs.promises.statfs(DATA); need(d.bavail * d.bsize - b.length > SPARE, 'The disk is nearly full, so photos are paused.', 413);
-    const i = id(); await fs.promises.writeFile(path.join(PHOTOS, i), b); run('INSERT INTO photos VALUES(?,?,?,?,?)', i, 'Photo', type, b.length, Date.now());
-  } else if (m === 'DELETE' && part[2] === 'photos' && part[3]) { const x = one('SELECT id FROM photos WHERE id=?', part[3]); need(x, 'That photo is already gone.', 404); run('DELETE FROM photos WHERE id=?', x.id); await fs.promises.rm(path.join(PHOTOS, x.id), { force: true }); }
+    const i = id(); await fs.promises.writeFile(path.join(PHOTOS, i), b); run('INSERT INTO photos(id,cap,type,size,at,"by",link) VALUES(?,?,?,?,?,?,?)', i, cap, type, b.length, Date.now(), by, link);
+  } else if (m === 'POST' && part[2] === 'photos' && part[3]) { const b = await json(req); need(run('UPDATE photos SET cap=? WHERE id=?', text(b.cap ?? '', 80, 'The name', true) || 'Photo', part[3]).changes, 'That photo is gone.', 404); }
+  else if (m === 'DELETE' && part[2] === 'photos' && part[3]) { const x = one('SELECT id FROM photos WHERE id=?', part[3]); need(x, 'That photo is already gone.', 404); run('DELETE FROM photos WHERE id=?', x.id); await fs.promises.rm(path.join(PHOTOS, x.id), { force: true }); }
   else if (m === 'POST' && p === '/api/events') await saveEvent(await json(req), conf());
   else if (m === 'POST' && p === '/api/events/delete') await dropEvent(await json(req), conf());
   else if (m === 'POST' && p === '/api/chores') { const b = await json(req), v = choreIn(b); if (b.id) need(run('UPDATE chores SET title=?,who=?,days=?,per=? WHERE id=?', ...v, String(b.id)).changes, 'That chore is gone.', 404); else run('INSERT INTO chores(id,title,who,days,per,pos) SELECT ?,?,?,?,?,coalesce(max(pos),0)+1 FROM chores', id(), ...v); }

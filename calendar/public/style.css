@@ -165,3 +165,8 @@ dialog textarea{width:100%;font:inherit;color:inherit;background:transparent;bor
 .ing+.btn{justify-self:start}
 /* asleep */
 #night{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border-radius:0;background:#000;outline:0;cursor:none;touch-action:none}#night::backdrop{background:#000}#night.up,#night.up::backdrop{background:transparent}
+/* where a photo was taken */
+#spot:empty{display:none}#spot,#pn b{display:flex;align-items:center;gap:.4rem;font-weight:600;text-shadow:0 1px 10px #150a1a}#spot{font-size:max(15px,1.05rem)}#spot .i,#pn .i{width:1.25em;height:1.25em;flex:none}
+#pn{position:absolute;left:1.6rem;right:1.6rem;bottom:6.4rem;z-index:2;color:#fff;pointer-events:none;text-shadow:0 1px 8px #150a1a}#pn b{font-size:1.7rem}#pn small{font-size:max(12px,.8rem)}#pn a{color:inherit;pointer-events:auto}.amb #pn{bottom:1.6rem;left:2.4rem}.amb #pn b{font-size:2.2rem}
+.amb #pn a{pointer-events:none}#photos::after{content:"";position:absolute;inset:60% 0 0;background:linear-gradient(transparent,#150a1acc);z-index:1;pointer-events:none}
+@media(max-width:860px){#pn{bottom:11rem;left:1.2rem}#pn b{font-size:1.3rem}}
