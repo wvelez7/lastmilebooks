@@ -98,6 +98,10 @@ test('countdowns and the budget', async () => {
   s = await m('2027-01'); assert.deepEqual(s.spending.map(x => [x.cents, x.cat, x.day]), [[4550, cat, '2027-01-31']]); await spend({ id: s.spending[0].id, cents: 5000 }); assert.equal((await m('2027-01')).spending[0].cents, 5000); assert.equal((await call(sam, 'GET', R + '&month=x')).s, 400);
   await call(sam, 'DELETE', '/api/budgets/' + cat); s = await m('2027-01'); assert.deepEqual([s.budgets.length, s.spending[0].cat], [0, null]);
 });
+test('rules', async () => {
+  const get = async () => (await look(ann)).rules, add = b => call(sam, 'POST', '/api/rules', b); assert.equal((await add({ title: ' ' })).s, 400); await add({ title: 'One' }); await add({ title: 'Two' }); let l = await get(); assert.deepEqual(l.map(r => r.title), ['One', 'Two']);
+  await add({ id: l[0].id, title: 'First' }); await call(ann, 'DELETE', '/api/rules/' + l[1].id); assert.deepEqual((await get()).map(r => r.title), ['First']); assert.equal((await add({ id: l[1].id, title: 'x' })).s, 404);
+});
 test('photos are checked and private', async () => {
   assert.equal((await call(sam, 'POST', '/api/photos', Buffer.from('<script>'))).s, 400); assert.equal((await call(sam, 'POST', '/api/photos', Buffer.alloc(9e6, 255))).s, 413);
   const jpg = Buffer.concat([Buffer.from([255, 216, 255, 224]), Buffer.alloc(100)]); assert.equal((await call(sam, 'POST', '/api/photos', jpg)).s, 200); const p = (await look()).photos[0];

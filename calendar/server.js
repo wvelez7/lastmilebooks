@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY, title TEXT NOT NULL, who I
 CREATE TABLE IF NOT EXISTS meals(day TEXT PRIMARY KEY, title TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS groceries(id TEXT PRIMARY KEY, title TEXT NOT NULL, got INTEGER NOT NULL, pos INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS countdowns(id TEXT PRIMARY KEY, title TEXT NOT NULL, day TEXT NOT NULL, yearly INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS rules(id TEXT PRIMARY KEY, title TEXT NOT NULL, pos INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS budgets(id TEXT PRIMARY KEY, book INTEGER NOT NULL, title TEXT NOT NULL, cents INTEGER NOT NULL, pos INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS spending(id TEXT PRIMARY KEY, book INTEGER NOT NULL, cat TEXT REFERENCES budgets(id) ON DELETE SET NULL, cents INTEGER NOT NULL, note TEXT NOT NULL, day TEXT NOT NULL, who INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY, cap TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL);`);
@@ -149,6 +150,7 @@ async function state(q, me) {
     habits: habits(t), goals: all('SELECT id,title,who,target,n,unit,due FROM goals ORDER BY pos'),
     meals: Object.fromEntries(all('SELECT * FROM meals WHERE day>=? AND day<=?', addDays(t, -1), addDays(t, 14)).map(x => [x.day, x.title])), past: all('SELECT title FROM meals GROUP BY lower(title) ORDER BY max(day) DESC LIMIT 10').map(x => x.title), groceries: all('SELECT id,title,got FROM groceries ORDER BY pos'),
     money: [0, 1].map(k => ({ total: one('SELECT coalesce(sum(cents),0) n FROM budgets WHERE book=?', k).n, spent: one('SELECT coalesce(sum(cents),0) n FROM spending WHERE book=? AND day>=? AND day<=?', k, t.slice(0, 8) + '01', t.slice(0, 8) + '31').n })), // 0 is the household, 1 the business
+    rules: all('SELECT id,title FROM rules ORDER BY pos'),
     countdowns: all('SELECT id,title,day,yearly FROM countdowns WHERE yearly=1 OR day>=?', t), ...(month ? { month, budgets: all('SELECT id,book,title,cents FROM budgets ORDER BY pos'), spending: all('SELECT id,book,cat,cents,note,day,who FROM spending WHERE day>=? AND day<=? ORDER BY day DESC,at DESC', month + '-01', month + '-31') } : {}),
     photos: all('SELECT id,cap FROM photos ORDER BY at,id').map(p => ({ id: p.id, cap: p.cap, src: '/photo/' + p.id })) };
 }
@@ -234,9 +236,10 @@ async function handle(req, res) {
   else if (m === 'POST' && p === '/api/groceries/clear') run('DELETE FROM groceries WHERE got=1');
   else if (m === 'DELETE' && part[2] === 'groceries' && part[3]) run('DELETE FROM groceries WHERE id=?', part[3]);
   else if (m === 'POST' && p === '/api/countdowns') { const b = await json(req); need(isDate(b.day), 'That day is not valid.'); upsert('countdowns', ['title', 'day', 'yearly'], [text(b.title, 80, 'The name'), b.day, b.yearly ? 1 : 0], b.id, 'That countdown is gone.'); }
+  else if (m === 'POST' && p === '/api/rules') { const b = await json(req), v = [text(b.title, 140, 'The rule')]; if (b.id) upsert('rules', ['title'], v, b.id, 'That rule is gone.'); else upsert('rules', ['title', 'pos'], [...v, one('SELECT coalesce(max(pos),0)+1 n FROM rules').n]); }
   else if (m === 'POST' && p === '/api/budgets') { const b = await json(req), v = [text(b.title, 60, 'The category'), whole(b.cents, 0, 1e9, 'The amount')]; if (b.id) upsert('budgets', ['title', 'cents'], v, b.id, 'That category is gone.'); else upsert('budgets', ['title', 'cents', 'book', 'pos'], [...v, whole(b.book, 0, 1, 'Which budget'), one('SELECT coalesce(max(pos),0)+1 n FROM budgets').n]); }
   else if (m === 'POST' && p === '/api/spending') { const b = await json(req), v = spendIn(b); if (b.id) upsert('spending', ['book', 'cat', 'cents', 'note', 'day', 'who'], v, b.id, 'That entry is gone.'); else upsert('spending', ['book', 'cat', 'cents', 'note', 'day', 'who', 'at'], [...v, Date.now()]); }
-  else if (m === 'DELETE' && ['countdowns', 'budgets', 'spending'].includes(part[2]) && part[3]) run(`DELETE FROM ${part[2]} WHERE id=?`, part[3]);
+  else if (m === 'DELETE' && ['countdowns', 'rules', 'budgets', 'spending'].includes(part[2]) && part[3]) run(`DELETE FROM ${part[2]} WHERE id=?`, part[3]);
   else if (m === 'POST' && p === '/api/settings') await saveSettings(await json(req));
   else if (m === 'POST' && p === '/api/password') { const b = await json(req), r = one('SELECT * FROM users WHERE id=?', s.user), k = 'p' + s.user; passOk(b.next); guess(k, 10); need(await check(String(b.now ?? ''), r.pass), 'Your current password is not right.', 403); fails.delete(k); run('UPDATE users SET pass=? WHERE id=?', await hash(b.next), s.user); run('DELETE FROM sessions WHERE user=? AND hash<>?', s.user, s.hash); hangUp(s.hash); return send(res, { ok: true }); }
   else if (m === 'POST' && p === '/api/logout') { run('DELETE FROM sessions WHERE hash=?', s.hash); res.setHeader('Set-Cookie', cookie('', 0)); return send(res, { ok: true }); }

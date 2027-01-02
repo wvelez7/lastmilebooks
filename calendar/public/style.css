@@ -145,3 +145,6 @@ nav{overflow-y:auto;scrollbar-width:none}nav button{flex:none}@media(min-width:8
 .hh2{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:1.2rem}#hh p span,#hh small{color:#e9d3e6}#hh small{display:block;font-size:max(13px,.8rem);font-weight:400}
 .hb1{display:flex;align-items:center;gap:.7rem;width:100%;min-height:max(48px,3rem);font-weight:600;font-size:1.05rem;line-height:1.2;overflow-wrap:anywhere}.hb1 i{width:2rem;height:2rem;flex:none;border:3px solid #fff;border-radius:50%;display:grid;place-items:center}.hb1 svg{width:65%;stroke-width:3.5;opacity:0}.hb1.on i{background:var(--c)}.hb1.on svg{opacity:1}
 @media(max-width:860px){#frame{height:auto;min-height:19rem}#hh{overflow:visible}}
+/* rules */
+.rule{display:block;width:100%;margin-top:.7rem;padding:1.1rem 1.3rem;min-height:4.6rem;border-radius:1.2rem;background:var(--p2);color:#fff;font:600 1.55rem/1.2 Gabarito,sans-serif;text-wrap:balance;overflow-wrap:anywhere}#rule .empty{margin-top:.5rem}
+.rl{display:block;width:100%;min-height:52px;padding:.6rem 0;border-top:1px solid var(--line);font-weight:600;font-size:1.1rem;overflow-wrap:anywhere}
